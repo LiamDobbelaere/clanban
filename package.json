@@ -2,6 +2,7 @@
   "name": "clanban",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Kanban board where every ticket is a Claude Code session",
   "type": "module",
   "engines": {

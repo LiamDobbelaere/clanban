@@ -79,3 +79,7 @@ Tickets, pictures and settings are in the `data` folder, which is not in git. Ba
 - The server only listens on this computer, and refuses requests from other websites and from anything but its own page. That last part prevents accidents; it is not a lock, since sessions run as the same Windows user.
 
 Run the tests with `npm test`. `CLANBAN_PORT` and `CLANBAN_DATA` change the port and the data folder.
+
+## License
+
+[MIT](LICENSE)
