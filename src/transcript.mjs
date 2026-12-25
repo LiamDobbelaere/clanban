@@ -23,10 +23,12 @@ export async function readChat(file, { limit = 400, results = true } = {}) {
   const boardCalls = new Map()
   const steps = new Map()
   for (const line of lines) {
-    if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue
+    if (!['"type":"user"', '"type":"assistant"', '"queued_command"'].some(s => line.includes(s))) continue
     if (!results && line.includes('"tool_use_id"')) continue
     let j
     try { j = JSON.parse(line) } catch { continue } // the last line may still be being written
+    // What the user sent while Claude was working is not kept as a normal message.
+    if (j.attachment?.type === 'queued_command' && j.attachment.commandMode === 'prompt') j = { ...j, type: 'user', uuid: j.attachment.source_uuid, message: { content: j.attachment.prompt } }
     if (j.isSidechain || j.isMeta || j.isCompactSummary || (j.type !== 'user' && j.type !== 'assistant')) continue
     const content = j.message?.content
     const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : content ?? []
@@ -42,8 +44,8 @@ export async function readChat(file, { limit = 400, results = true } = {}) {
       if ((!text && !images.length) || text.startsWith('<')) continue
       if (text.startsWith('[Request interrupted')) items.push({ who: 'note', text: 'Interrupted', at: j.timestamp })
       else if (text.startsWith(BOARD)) items.push({ who: 'board', text: text.slice(BOARD.length), at: j.timestamp })
-      else if (text.includes(ASK.trim())) items.push({ who: 'user', asked: true, text: text.replace(ASK.trim(), '').trim(), images, at: j.timestamp })
-      else items.push({ who: 'user', text, images, at: j.timestamp })
+      else if (text.includes(ASK.trim())) items.push({ who: 'user', asked: true, id: j.uuid, text: text.replace(ASK.trim(), '').trim(), images, at: j.timestamp })
+      else items.push({ who: 'user', id: j.uuid, text, images, at: j.timestamp })
     } else for (const b of blocks) {
       if (b.type === 'text' && b.text.trim()) items.push({ who: 'claude', text: b.text, at: j.timestamp, ...(j.message.stop_reason === 'end_turn' && { last: true }) })
       else if (b.type === 'tool_use' && BOARD_TOOLS[b.name]) boardCalls.set(b.id, b)

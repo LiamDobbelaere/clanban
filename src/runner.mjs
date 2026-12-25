@@ -1,4 +1,5 @@
 // Runs one Claude Code process per working ticket, for as long as its turn lasts. Nothing runs in between.
+import crypto from 'node:crypto'
 import path from 'node:path'
 import { ensureWorktree } from './project.mjs'
 import { imageMark, messageFor, rules } from './prompts.mjs'
@@ -35,9 +36,10 @@ export class Runner {
       if (p.git) this.board.progress(t.id, { worktree: cwd })
       if (!t.stopping) {
         const typed = ['start', 'feedback', 'ask'].includes(job.kind)
-        input.push(this.#message(messageFor(job, t, p), job.kind === 'start' ? t.images : job.images, typed))
+        input.push(this.#message(job.id, messageFor(job, t, p), job.kind === 'start' ? t.images : job.images, typed))
         run.query = this.query({ prompt: input, options: this.#options(t, p, cwd, run) })
         for await (const m of run.query) {
+          if (m.user_message_uuids) this.board.read(t.id, m.user_message_uuids)
           if (idle && ((m.type === 'system' && (m.subtype === 'init' || m.state === 'running')) || (m.type === 'assistant' && !m.parent_tool_use_id))) { idle = false; settle(); this.changed() }
           if (m.type === 'system' && m.subtype === 'init') this.board.progress(t.id, { started: true })
           else if (m.type === 'system' && m.subtype === 'background_tasks_changed') {
@@ -133,24 +135,26 @@ export class Runner {
     else settle({ behavior: 'deny', message: message?.trim() ? 'The user said no, and wrote: ' + message.trim() : 'The user said no.' })
   }
 
-  // Hands text to a working session, which reads it at its next step. False if its turn is already ending.
+  // Hands text to a working session, which reads it at its next step. Returns the message's id, or false if its turn is already ending.
   send(id, text, images) {
     const run = this.#runs.get(Number(id))
-    return !!run?.query && run.input.push(this.#message(text, images, true))
+    const uuid = crypto.randomUUID()
+    return !!run?.query && run.input.push(this.#message(uuid, text, images, true)) && uuid
   }
   // `typed`: the user wrote this text themself, as opposed to the board writing it for a button.
-  #message(text, images = [], typed) {
+  #message(uuid, text, images = [], typed) {
     const content = text ? [{ type: 'text', text }] : []
     for (const id of images) {
       const image = this.images.read(id)
       if (image) content.push({ type: 'text', text: imageMark(id) }, { type: 'image', source: { type: 'base64', media_type: image.type, data: image.bytes.toString('base64') } })
     }
-    return { type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, ...(typed && { origin: { kind: 'human' } }) }
+    return { type: 'user', uuid, message: { role: 'user', content }, parent_tool_use_id: null, ...(typed && { origin: { kind: 'human' } }) }
   }
   stop(id) {
     const run = this.#runs.get(Number(id))
     if (!run?.query) return
-    run.query.interrupt().catch(() => {})
+    // Messages Claude has not read yet would otherwise still run after this. The board keeps those.
+    run.query.interrupt({ cancelQueued: true }).catch(() => {})
     setTimeout(() => { if (this.#runs.get(Number(id)) === run) run.query.close() }, 8000).unref()
   }
   // The board is closing: let Claude end the commands it is running, which would go on without it otherwise.

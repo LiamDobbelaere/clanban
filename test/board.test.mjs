@@ -268,7 +268,8 @@ test('images travel with a ticket and its feedback', () => {
   b.keepImages(t.id, ['d.png'])
   assert.deepEqual([...b.usedImages()], ['a.png', 'b.png', 'c.png', 'd.png'])
   b.ended(t.id)
-  assert.deepEqual(b.next().job, { kind: 'feedback', text: 'see', images: ['b.png', 'c.png'] })
+  const { id, ...job } = b.next().job
+  assert.deepEqual(job, { kind: 'feedback', text: 'see', images: ['b.png', 'c.png'] })
 })
 
 test('a ticket can be renamed at any time', () => {
@@ -373,4 +374,29 @@ test('a round is feedback on a finished result, and nothing else', () => {
   assert.equal(rounds(), 1)
   b.confirm(1); b.feedback(1, { text: 'two' })
   assert.equal(rounds(), 2)
+})
+
+test('a message sent during work shows until the chat has it, and is not lost if Claude never reads it', () => {
+  const { b, t, run } = setup()
+  let n = 0
+  const send = text => b.feedback(1, { text }, () => 'm' + ++n)
+  const view = () => b.view().tickets[0]
+  const { job } = run(t, 'start')
+  send('one'); send('two')
+  assert.deepEqual(view().sent.map(m => m.text), ['one', 'two']); assert.equal(view().pending, null)
+  b.read(1, [job.id, 'm1'])
+  assert.deepEqual(view().sent.map(m => !!m.read), [true, false])
+  b.ended(1) // the turn was over just before "two" arrived
+  assert.equal(t.status, 'active'); assert.equal(view().pending.text, 'two')
+
+  const second = run(t, 'feedback').job
+  assert.equal(second.text, 'two'); assert.deepEqual(view().sent.map(m => [m.text, m.first]), [['two', true]])
+  b.read(1, [second.id]); send('three'); b.stop(1); b.ended(1)
+  assert.equal(view().badge, 'Stopped'); assert.deepEqual(view().pending, { text: 'three', images: [], failed: true }); assert.deepEqual(view().sent, [])
+  b.retry(1); assert.equal(run(t, 'feedback').job.text, 'three')
+
+  send('four'); b.ended(1, { error: 'broke' }); b.feedback(1, { text: 'five' })
+  assert.equal(run(t, 'feedback').job.text, 'four\n\nfive')
+  send('six'); b.ended(1)
+  assert.equal(t.status, 'review', 'without word on what was read, nothing is sent twice')
 })

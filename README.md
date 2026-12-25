@@ -40,6 +40,8 @@ Open a ticket to read its chat, send feedback, rename it, and answer Claude's qu
 
 **Chrome:** tickets can browse in your own Chrome, in tabs of their own, while it is open and has the Claude extension. They try a web search first. You are signed in there, so they are told not to send, post, buy or change anything.
 
+**While Claude works** you can send more feedback. It shows in the chat right away, and Claude reads it after the step it is on. If you stop the session before that, the message is kept: **Continue where it stopped** sends it again.
+
 **Ask**, next to "Send feedback", is for a question only: Claude answers right away, also while work is paused or other tickets are being worked on, changes nothing in the project, and the ticket stays where it is. "Send feedback" has Claude do something about it.
 
 A ticket that says **Background work** is waiting for something Claude started, such as a long test. Claude goes on by itself when that is done, and the ticket keeps its slot. After 30 minutes the board stops waiting.

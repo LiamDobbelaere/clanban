@@ -454,7 +454,7 @@ $('.drawer-head').onmousedown = e => { if (e.detail > 1 && !e.target.closest('h2
 $('.drawer-head').ondblclick = e => { if (!e.target.closest('button, h2')) toggleFull() }
 
 async function loadChat(t, again) {
-  const key = [t.id, t.lastEventAt, t.changedAt, JSON.stringify(t.pending)].join()
+  const key = [t.id, t.lastEventAt, t.changedAt, JSON.stringify([t.pending, t.sent])].join()
   if (again ? key !== chatKey || openId !== t.id : key === chatKey) return
   if (!chatKey) atEnd = true
   chatKey = key
@@ -486,7 +486,9 @@ async function loadChat(t, again) {
     nodes.push(message(m.who, m.text, m.images, { board: 'From the board', user: m.asked ? 'You asked' : 'You' }[m.who]))
   }
   if (chat.total > chat.items.length) nodes.unshift(el('p', { className: 'empty', textContent: 'Older messages are not shown here. Open the session in Claude to see everything.' }))
-  if (t.pending) nodes.push(message('user', t.pending.text, t.pending.images, 'You, waiting to be sent'))
+  // Sent to a working session, but not in its chat yet.
+  for (const m of chat.sent ?? []) nodes.push(message('user', m.text, m.images, (m.asked ? 'You asked' : 'You') + (m.first || m.read ? '' : '. Claude reads this after the step it is on')))
+  if (t.pending) nodes.push(message('user', t.pending.text, t.pending.images, t.pending.failed ? 'You. Claude has not read this' : 'You, waiting to be sent'))
   // Images that are already on screen are kept, so the chat does not jump when it updates.
   const shown = new Map([...document.querySelectorAll('#d-chat .msg img')].map(i => [i.src, i]))
   for (const n of nodes) for (const i of n.matches('.msg') ? n.querySelectorAll('img') : []) if (shown.has(i.src)) i.replaceWith(shown.get(i.src))

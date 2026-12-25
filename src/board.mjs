@@ -20,6 +20,7 @@ export class Board {
     // Sessions run inside the board, so none of them survived if it was restarted.
     for (const t of this.data.tickets) {
       t.asks = []
+      t.sent ??= []
       if (t.running) this.ended(t.id, { interrupted: true })
     }
   }
@@ -82,7 +83,7 @@ export class Board {
       status: 'new', flag: null, error: null, running: false, wrapping: false, wrapUpSent: false, stopping: false, toldPause: false,
       answering: false, // a question from the user: the ticket stays where it is meanwhile
       sessionId: null, started: false, transcript: null, worktree: null, inApp: false, appBusy: false,
-      outbox: null, failed: null, asks: [], lastReply: null,
+      outbox: null, failed: null, sent: [], asks: [], lastReply: null,
       rounds: 0, // how often the user sent feedback on a finished result
       createdAt: this.now(), changedAt: this.now(), lastEventAt: null,
     }
@@ -154,7 +155,7 @@ export class Board {
     this.data.tickets = this.data.tickets.filter(x => x !== t)
     return t
   }
-  // `deliver` hands the text to a session that is working right now; it returns false if that is too late.
+  // `deliver` hands the text to a session that is working right now. It returns the message's id, or false if that is too late.
   feedback(id, { text, images = [] }, deliver = () => false) {
     const t = this.ticket(id)
     text = text?.trim() ?? ''
@@ -165,7 +166,9 @@ export class Board {
     if (t.rounds != null && (['confirmed', 'done'].includes(t.status) || ['finished', 'wrapup'].includes(t.flag))) t.rounds++
     t.wrapping = t.answering = false
     t.files.push(...images)
-    if (!(t.running && !t.stopping && deliver(text, images))) {
+    const sent = t.running && !t.stopping && deliver(text, images)
+    if (sent) t.sent.push({ id: sent, text, images })
+    else {
       t.outbox = joined(t.failed, joined(t.outbox, { kind: 'feedback', text, images }))
     }
     t.failed = null
@@ -179,7 +182,9 @@ export class Board {
     if (t.appBusy) throw new UserError('This session is working in the Claude app right now. Ask it there, or wait until it is done.')
     if (t.asks.length) throw new UserError('This session is waiting for your answer first.')
     if (t.answering) {
-      if (t.stopping || !deliver(text, images)) throw new UserError('Claude is just finishing its answer. Try again in a moment.')
+      const sent = !t.stopping && deliver(text, images)
+      if (!sent) throw new UserError('Claude is just finishing its answer. Try again in a moment.')
+      t.sent.push({ id: sent, text, images, asked: true })
     } else {
       if (t.running || !['review', 'done'].includes(t.status)) throw new UserError('You can ask questions once this ticket is ready to review.')
       t.answering = true
@@ -245,12 +250,13 @@ export class Board {
   #run(t, job) {
     t.running = true
     t.sessionId ??= crypto.randomUUID()
-    t.job = job
+    t.job = { ...job, id: crypto.randomUUID() }
+    t.sent = ['feedback', 'ask'].includes(job.kind) ? [{ id: t.job.id, text: job.text, images: job.images, asked: job.kind === 'ask', first: true }] : []
     t.stopping = t.toldPause = false
     t.outbox = null
     if (job.kind === 'wrapup') t.wrapUpSent = true
     t.lastEventAt = this.now()
-    return { ticket: t, project: this.project(t.projectId), job }
+    return { ticket: t, project: this.project(t.projectId), job: t.job }
   }
   // Counted from the chat: for tickets from before the board kept count, and after work in the app.
   counted(id, rounds) { this.ticket(id).rounds = rounds }
@@ -263,6 +269,11 @@ export class Board {
     if (reply && !t.answering) t.lastReply = reply // the card keeps showing what is to be reviewed
   }
   // After each tool call: what the session should hear, if anything.
+  // Claude has seen these messages.
+  read(id, ids) {
+    const t = this.ticket(id)
+    for (const m of [t.job, ...t.sent]) if (m && ids.includes(m.id)) m.read = true
+  }
   // Claude ended its turn, but something it started still runs in the background.
   waiting(id, on) { this.ticket(id).waiting = on }
   toolUsed(id) {
@@ -285,6 +296,8 @@ export class Board {
   ended(id, { error, interrupted, limit } = {}) {
     const t = this.ticket(id)
     const { stopping, toldPause, wrapping, job } = t
+    const missed = t.sent.filter(m => !m.read && !m.first && !m.asked).reduce((a, { text, images }) => joined(a, { kind: 'feedback', text, images }), null)
+    t.sent = []
     t.job = null
     t.running = t.stopping = t.toldPause = t.waiting = false
     t.asks = []
@@ -299,7 +312,7 @@ export class Board {
       t.sessionId = null
       const reason = error ?? 'The session was interrupted before it started.'
       if (t.history) {
-        t.failed = { ...joined(job, t.outbox), wrapping }
+        t.failed = { ...joined(job, joined(missed, t.outbox)), wrapping }
         t.outbox = null
         t.wrapping = false
         this.#move(t, 'review', 'error', reason)
@@ -307,17 +320,21 @@ export class Board {
       return null
     }
     if (error || interrupted) {
-      // The message may or may not have been read, so the session is asked to go on instead of getting it twice.
-      if (!t.outbox) t.failed = { kind: 'resume', wrapping }
+      // The message it started with may or may not have been read, so the session is asked to go on instead of getting it twice.
+      if (t.outbox) t.outbox = joined(missed, t.outbox)
+      else t.failed = missed ?? { kind: 'resume', wrapping }
       t.wrapping = false
       if (!t.outbox) this.#move(t, 'review', error ? 'error' : 'interrupted', error)
       return null
     }
     if (stopping) {
       t.wrapping = false
+      if (t.outbox) t.outbox = joined(missed, t.outbox)
+      else if (missed) t.failed = missed
       if (!t.outbox) this.#move(t, 'review', 'stopped')
       return null
     }
+    if (missed && job?.read) t.outbox = joined(missed, t.outbox) // it came too late for this turn. Without job.read there is no telling, and it must not be sent over and over
     if (toldPause) { t.outbox ??= { kind: 'resume' }; return null }
     if (t.outbox) return null
     if (wrapping) return t
@@ -399,7 +416,8 @@ export class Board {
       tickets: tickets.map(t => ({
         id: t.id, projectId: t.projectId, title: t.title, description: t.description, images: t.images, picture: t.picture, from: t.from, proposed: t.proposed, status: t.status, flag: t.flag, error: t.error,
         badge: badge(t), running: t.running || t.appBusy, canStop: t.running && !t.stopping, toldPause: t.toldPause, waiting: !!t.waiting, answering: !!t.answering, asks: t.asks, appBusy: t.appBusy,
-        canRetry: t.status === 'new' ? !!t.error : !!t.failed, hasSession: t.started, pending: t.outbox?.kind === 'feedback' ? { text: t.outbox.text, images: t.outbox.images } : null,
+        canRetry: t.status === 'new' ? !!t.error : !!t.failed, hasSession: t.started, sent: t.sent,
+        pending: [t.outbox, t.failed].filter(m => m?.kind === 'feedback').map(m => ({ text: m.text, images: m.images, failed: m === t.failed }))[0] ?? null,
         lastReply: t.lastReply, rounds: t.rounds ?? 0, changedAt: t.changedAt, lastEventAt: t.lastEventAt,
       })),
     }

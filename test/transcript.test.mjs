@@ -77,3 +77,17 @@ test('rounds of older tickets are counted from what was said', async () => {
     assert.equal(countRounds(before, items), 3)
   } finally { fs.unlinkSync(file) }
 })
+
+test('what the user sent while Claude worked is in the chat, and other queued things are not', async () => {
+  const queued = (commandMode, prompt, source_uuid) => ({ type: 'attachment', timestamp: 'T', attachment: { type: 'queued_command', commandMode, prompt, source_uuid }, rendered: [{ content: 'The user sent a new message' }] })
+  const file = path.join(os.tmpdir(), `clanban-queued-${process.pid}.jsonl`)
+  fs.writeFileSync(file, [
+    { type: 'user', uuid: 'a', message: { content: 'make it' } },
+    queued('prompt', [{ type: 'text', text: 'also this' }, { type: 'text', text: '[Image 0123456789abcdef.png]' }, { type: 'image', source: {} }], 'b'),
+    queued('task-notification', '<task-notification>done</task-notification>', 'c'), queued('prompt', 'why?' + ASK, 'd'),
+  ].map(l => JSON.stringify(l)).join('\n'))
+  try {
+    const { items } = await readChat(file)
+    assert.deepEqual(items.map(i => [i.id, i.text, i.images, !!i.asked]), [['a', 'make it', [], false], ['b', 'also this', ['0123456789abcdef.png'], false], ['d', 'why?', [], true]])
+  } finally { fs.unlinkSync(file) }
+})
