@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clanban</title>
+<meta name="theme-color" content="#faf9f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/icon.ico" sizes="16x16 32x32 48x48 256x256">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<header>
+  <select id="project" aria-label="Project"></select>
+  <button id="project-menu" class="quiet">Project settings</button>
+  <span class="spacer"></span>
+  <div id="usage" hidden></div>
+  <div class="slots" title="How many sessions may work at the same time">
+    <span id="busy"></span>
+    <button id="limit-down" class="quiet step" aria-label="Allow one session fewer">−</button>
+    <button id="limit-up" class="quiet step" aria-label="Allow one session more">+</button>
+  </div>
+  <button id="pause"></button>
+</header>
+<div id="notice" role="status" hidden></div>
+<main id="board" hidden></main>
+<section id="welcome" hidden>
+  <h1>Add your first project</h1>
+  <p>A project is one folder on this computer. Every ticket on its board becomes a Claude Code session that works in that folder.</p>
+  <button id="first-project" class="primary">Add project</button>
+</section>
+
+<aside id="drawer" aria-label="Ticket" hidden>
+  <div class="drawer-head">
+    <div><span id="d-badge" class="badge"></span><h2 id="d-title"></h2></div>
+    <button id="d-close" class="quiet" aria-label="Close ticket">✕</button>
+  </div>
+  <div id="d-body">
+    <div id="d-problem" class="problem" hidden></div>
+    <details id="d-desc"><summary>Description</summary><div class="md"></div></details>
+    <div id="d-chat"></div>
+    <div id="d-pause" class="problem ask" role="status" hidden></div>
+    <div id="d-asks"></div>
+  </div>
+  <form id="d-feedback">
+    <textarea id="d-text" rows="3" aria-label="Feedback"></textarea>
+    <div id="d-images" class="picker"></div>
+    <div id="d-actions" class="actions"></div>
+  </form>
+</aside>
+
+<dialog id="ticket-dialog">
+  <form method="dialog">
+    <h2 id="t-heading">New ticket</h2>
+    <div id="t-templates" class="templates" hidden></div>
+    <label>What should be done?<textarea name="description" rows="9" required placeholder="Describe the work, and how you will know it is good."></textarea></label>
+    <div id="t-images" class="picker"></div>
+    <label>Title <span class="hint">optional; taken from the first line if left empty</span><input name="title" maxlength="120" autocomplete="off"></label>
+    <p class="form-error" role="alert"></p>
+    <div class="actions"><button type="button" class="quiet" data-close>Cancel</button><button class="primary" type="submit">Add ticket</button></div>
+  </form>
+</dialog>
+
+<dialog id="project-dialog">
+  <form method="dialog">
+    <h2 id="p-heading">Add project</h2>
+    <label>Name<input name="name" required maxlength="80" autocomplete="off"></label>
+    <label>Folder<input name="folder" required placeholder="D:\Git\my-project" autocomplete="off" spellcheck="false"></label>
+    <fieldset id="p-wrapup">
+      <legend>When you confirm a ticket, Claude should</legend>
+      <label class="radio"><input type="radio" name="wrapUp" value="merge" checked> commit, merge into the project's branch and push</label>
+      <label class="radio"><input type="radio" name="wrapUp" value="branch"> commit and push the ticket's own branch, without merging</label>
+    </fieldset>
+    <label>Permissions
+      <select name="permissionMode">
+        <option value="auto">Auto: work on its own, ask when a step looks risky</option>
+        <option value="acceptEdits">Edit files freely, ask before most commands</option>
+        <option value="default">Ask before every change</option>
+      </select>
+    </label>
+    <label>Model
+      <select name="model">
+        <option value="">Your Claude Code default</option>
+        <option value="claude-opus-5-6">Opus 5.6</option>
+        <option value="claude-sonnet-5-6">Sonnet 5.6</option>
+        <option value="claude-haiku-5-5">Haiku 5.5</option>
+        <option value="claude-fable-5-2">Fable 5.2</option>
+      </select>
+    </label>
+    <label>Effort <span class="hint">how much Claude thinks and checks; more takes longer and uses more of your plan</span>
+      <select name="effort">
+        <option value="">Your Claude Code default for that model</option>
+        <option value="low">Low</option>
+        <option value="medium">Medium</option>
+        <option value="high">High</option>
+        <option value="xhigh">Extra high</option>
+        <option value="max">Max</option>
+      </select>
+    </label>
+    <details id="p-more-settings"><summary>More settings</summary>
+      <label id="p-branch">Branch <span class="hint">tickets start from it and merge into it; the one that is checked out if left empty</span><input name="baseBranch" autocomplete="off" spellcheck="false"></label>
+      <label>Tickets at the same time <span class="hint">in this project; empty for no limit of its own</span><input name="maxParallel" type="number" min="1" max="20"></label>
+      <label>Instructions for Claude <span class="hint">given with every ticket</span><textarea name="instructions" rows="5"></textarea></label>
+      <label>Templates for new tickets <span class="hint">start each with a line like "# Bug fix"; the text below it is filled in for you, with the first [part in brackets] selected</span><textarea name="templates" rows="5"></textarea></label>
+      <label>Button to try a result <span class="hint">its name, for example "Open it"</span><input name="tryLabel" maxlength="24" autocomplete="off"></label>
+      <label>What that button runs <span class="hint">a command, started in the ticket's folder</span><input name="tryCommand" autocomplete="off" spellcheck="false"></label>
+    </details>
+    <p class="hint">Sessions load this folder's own Claude settings and hooks, so only add folders you trust.</p>
+    <p class="form-error" role="alert"></p>
+    <div class="actions"><button type="button" class="quiet" data-close>Cancel</button><button class="primary" type="submit">Add project</button></div>
+    <div id="p-more" class="actions"><button type="button" class="quiet danger" id="p-remove">Remove from board</button><span class="spacer"></span><button type="button" class="quiet" id="p-add">Add another project</button></div>
+  </form>
+</dialog>
+<dialog id="picture"><img alt="The image at full size"></dialog>
+</body>
+</html>

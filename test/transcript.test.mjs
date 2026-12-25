@@ -1,0 +1,56 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { readChat, readStep } from '../src/transcript.mjs'
+
+test('a transcript becomes a readable chat', async () => {
+  const user = (content, more) => ({ type: 'user', message: { content }, ...more })
+  const claude = (...content) => ({ type: 'assistant', message: { content } })
+  const lines = [
+    { type: 'mode', mode: 'auto' },
+    user('<system-reminder>x</system-reminder>\nDo it\n\nwell'),
+    claude({ type: 'thinking', thinking: '' }, { type: 'text', text: 'On it.' }, { type: 'tool_use', name: 'Bash', input: { command: 'ls', description: 'List files' } }),
+    user([{ type: 'tool_result', content: 'a.txt' }]),
+    claude({ type: 'tool_use', name: 'mcp__ccd_turn__wrap_up', input: {} }),
+    user('Kanban board: the user resumed work.'),
+    user('not for people', { isMeta: true }),
+    user('[Request interrupted by user for tool use]'),
+    user('typed in the app'),
+    user([{ type: 'text', text: 'like this' }, { type: 'text', text: '[Image 0123456789abcdef.png]' }, { type: 'image', source: {} }]),
+    claude({ type: 'tool_use', id: 't1', name: 'mcp__board__attach_image', input: { path: 'a.png', caption: 'Done' } }, { type: 'tool_use', id: 't2', name: 'mcp__board__rename_ticket', input: { title: 'X' } }),
+    user([{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: 'The user can see it now. [Image fedcba9876543210.jpg]' }] }]),
+    user([{ type: 'tool_result', tool_use_id: 't2', is_error: true, content: 'no' }]),
+    user('inside a subagent', { isSidechain: true }),
+  ]
+  const file = path.join(os.tmpdir(), `clanban-${process.pid}.jsonl`)
+  fs.writeFileSync(file, lines.map(l => JSON.stringify(l)).join('\n') + '\n{"type":"assistant","mess')
+  try {
+    const { items } = await readChat(file)
+    assert.deepEqual(items.map(i => [i.who, i.text]), [
+      ['user', 'Do it\n\nwell'], ['claude', 'On it.'], ['tool', 'List files'], ['board', 'the user resumed work.'], ['note', 'Interrupted'], ['user', 'typed in the app'],
+      ['user', 'like this'], ['claude', 'Done'],
+    ])
+    assert.deepEqual(items.slice(-2).map(i => i.images), [['0123456789abcdef.png'], ['fedcba9876543210.jpg']])
+  } finally { fs.unlinkSync(file) }
+})
+
+test('thinking is kept, and a step can be read in full', async () => {
+  const line = (type, ...content) => JSON.stringify({ type, cwd: 'D:\\t', message: { content } })
+  const file = path.join(os.tmpdir(), `clanban-steps-${process.pid}.jsonl`)
+  fs.writeFileSync(file, [
+    line('assistant', { type: 'thinking', thinking: 'Look first.' }, { type: 'thinking', thinking: '' }),
+    line('assistant', { type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'ls\nls b', description: 'List' } }, { type: 'tool_use', id: 'b', name: 'Read', input: { file_path: 'D:\\t\\x.png' } }, { type: 'tool_use', id: 'c', name: 'Bash', input: { command: 'sleep' } }),
+    line('user', { type: 'tool_result', tool_use_id: 'a', is_error: true, content: '<tool_use_error>\x1b[31mno b\x1b[0m</tool_use_error>' }),
+    line('user', { type: 'tool_result', tool_use_id: 'b', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA' } }] }),
+  ].join('\n'))
+  try {
+    const { items } = await readChat(file)
+    assert.deepEqual(items.map(i => [i.who, i.text, i.done, i.failed]), [['thinking', 'Look first.', undefined, undefined], ['tool', 'List', true, true], ['tool', 'x.png', true, false], ['tool', 'sleep', false, false]])
+    assert.deepEqual(await readStep(file, 'a'), { input: 'ls\nls b', result: 'no b', images: [] })
+    assert.deepEqual((await readStep(file, 'b')).images, ['data:image/png;base64,AA'])
+    assert.equal((await readStep(file, 'c')).result, null)
+    assert.equal(await readStep(file, 'z'), null)
+  } finally { fs.unlinkSync(file) }
+})
