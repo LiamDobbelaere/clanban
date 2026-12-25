@@ -259,6 +259,8 @@ export class Board {
     if (reply && !t.answering) t.lastReply = reply // the card keeps showing what is to be reviewed
   }
   // After each tool call: what the session should hear, if anything.
+  // Claude ended its turn, but something it started still runs in the background.
+  waiting(id, on) { this.ticket(id).waiting = on }
   toolUsed(id) {
     this.progress(id)
     if (!this.data.paused || this.ticket(id).answering) return null
@@ -280,7 +282,7 @@ export class Board {
     const t = this.ticket(id)
     const { stopping, toldPause, wrapping, job } = t
     t.job = null
-    t.running = t.stopping = t.toldPause = false
+    t.running = t.stopping = t.toldPause = t.waiting = false
     t.asks = []
     if (limit) this.setPaused(true, limit)
     if (t.answering) {
@@ -383,7 +385,7 @@ export class Board {
       if (t.status === 'review' && !t.answering) return { error: 'Hit a problem', wrapup: 'Not tied up yet', stopped: 'Stopped', interrupted: 'Interrupted' }[t.flag] ?? 'Ready to review'
       if (t.appBusy) return 'Working in the app'
       if (t.answering) return 'Answering'
-      if (t.running) return paused ? 'Pausing' : t.wrapping ? 'Wrapping up' : 'Working'
+      if (t.running) return paused ? 'Pausing' : t.waiting ? 'Background work' : t.wrapping ? 'Wrapping up' : 'Working'
       if (t.status === 'confirmed') return t.outbox ? 'Wrap-up: ' + wait.toLowerCase() : 'Checking'
       if (t.status === 'done') return 'Done'
       return wait
@@ -392,7 +394,7 @@ export class Board {
       paused, pauseReason, limit, busy: this.busyCount(), projects,
       tickets: tickets.map(t => ({
         id: t.id, projectId: t.projectId, title: t.title, description: t.description, images: t.images, picture: t.picture, from: t.from, proposed: t.proposed, status: t.status, flag: t.flag, error: t.error,
-        badge: badge(t), running: t.running || t.appBusy, canStop: t.running && !t.stopping, toldPause: t.toldPause, answering: !!t.answering, asks: t.asks, appBusy: t.appBusy,
+        badge: badge(t), running: t.running || t.appBusy, canStop: t.running && !t.stopping, toldPause: t.toldPause, waiting: !!t.waiting, answering: !!t.answering, asks: t.asks, appBusy: t.appBusy,
         canRetry: t.status === 'new' ? !!t.error : !!t.failed, hasSession: t.started, pending: t.outbox?.kind === 'feedback' ? { text: t.outbox.text, images: t.outbox.images } : null,
         lastReply: t.lastReply, changedAt: t.changedAt, lastEventAt: t.lastEventAt,
       })),

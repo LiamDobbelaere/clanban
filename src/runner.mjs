@@ -6,6 +6,13 @@ import { BOARD_TOOLS, boardTools } from './tools.mjs'
 import { UserError } from './board.mjs'
 import { describe } from './transcript.mjs'
 
+// Claude can end its turn while a command still runs in the background, and goes on by itself when that finishes.
+// Until then the session has to stay connected, or it cannot reach the board any more.
+export const WAITS = {
+  background: 30 * 60_000, // background work that never ends, such as a server, does not keep a ticket working forever
+  wake: 30_000, // the work is over, but Claude does not go on
+}
+
 export class Runner {
   #runs = new Map() // ticket id -> { query, input, asks }
   // query and createSdkMcpServer: the Agent SDK's; changed: call after every change to the board; onWrapUp: a wrap-up turn ended
@@ -16,6 +23,13 @@ export class Runner {
     const run = { input, asks: new Map(), query: null }
     this.#runs.set(t.id, run)
     let error, limit, result
+    let idle = false, tasks = 0, timer, gaveUp = false
+    const settle = () => {
+      clearTimeout(timer)
+      this.board.waiting(t.id, idle && tasks > 0)
+      if (idle && tasks) timer = setTimeout(() => { gaveUp = true; run.query.close() }, WAITS.background)
+      else if (idle) timer = setTimeout(() => input.close(), WAITS.wake)
+    }
     try {
       const cwd = p.git ? await ensureWorktree(p, t) : p.folder
       if (p.git) this.board.progress(t.id, { worktree: cwd })
@@ -24,8 +38,13 @@ export class Runner {
         input.push(this.#message(messageFor(job, t, p), job.kind === 'start' ? t.images : job.images, typed))
         run.query = this.query({ prompt: input, options: this.#options(t, p, cwd, run) })
         for await (const m of run.query) {
+          if (idle && ((m.type === 'system' && (m.subtype === 'init' || m.state === 'running')) || (m.type === 'assistant' && !m.parent_tool_use_id))) { idle = false; settle(); this.changed() }
           if (m.type === 'system' && m.subtype === 'init') this.board.progress(t.id, { started: true })
-          else if (m.type === 'assistant' && !m.parent_tool_use_id) {
+          else if (m.type === 'system' && m.subtype === 'background_tasks_changed') {
+            tasks = m.tasks.filter(x => !x.ambient).length
+            if (!idle) continue
+            settle()
+          } else if (m.type === 'assistant' && !m.parent_tool_use_id) {
             const reply = m.message.content.filter(b => b.type === 'text').map(b => b.text).join('\n').trim()
             this.board.progress(t.id, { reply })
           } else if (m.type === 'rate_limit_event' && m.rate_limit_info.status === 'rejected') {
@@ -33,7 +52,9 @@ export class Runner {
             limit = 'Your Claude usage limit is reached' + (at ? `. It resets around ${new Date(at * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.` : '.')
           } else if (m.type === 'result') {
             result = m
-            if (!m.queued_turn_count && !input.size) input.close()
+            idle = !m.queued_turn_count && !input.size
+            if (idle && !tasks) input.close()
+            else settle()
           } else continue
           this.changed()
         }
@@ -41,8 +62,9 @@ export class Runner {
         else limit = undefined // it got through after all, for example on extra usage
       }
     } catch (e) {
-      error = e.message
+      if (!gaveUp) error = e.message
     }
+    clearTimeout(timer)
     this.#runs.delete(t.id)
     input.close()
     for (const settle of run.asks.values()) settle.cancel()
@@ -58,6 +80,7 @@ export class Runner {
       ...(p.model && { model: p.model }),
       ...(p.effort && { effort: p.effort }),
       permissionMode: p.permissionMode,
+      env: { ...process.env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1' }, // says when Claude goes on after background work
       extraArgs: { chrome: null }, // lets Claude browse in the user's own Chrome, when that is open
       settings: { showThinkingSummaries: true }, // Claude thinks just as much without it, but then the text is left out
       systemPrompt: { type: 'preset', preset: 'claude_code', append: rules(p, { ...t, history: t.history?.map(h => ({ ...h, folder: this.images.dir.replaceAll('\\', '/') })) }) },

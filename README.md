@@ -38,6 +38,8 @@ Open a ticket to read its chat, send feedback, rename it, and answer Claude's qu
 
 **Ask**, next to "Send feedback", is for a question only: Claude answers right away, also while work is paused or other tickets are being worked on, changes nothing in the project, and the ticket stays where it is. "Send feedback" has Claude do something about it.
 
+A ticket that says **Background work** is waiting for something Claude started, such as a long test. Claude goes on by itself when that is done, and the ticket keeps its slot. After 30 minutes the board stops waiting.
+
 **Pause work** asks sessions to stop after the step they are on (the ticket shows whether Claude has read that yet), and **Resume work** lets them continue. **Stop**, on a ticket, interrupts one session at once.
 
 **Open in Claude** opens a ticket's session in the Claude app. You can continue there; the board follows along within a few seconds. Sessions do not show up in the app before you do this. Work on a ticket in one place at a time: do not type in the app while the board runs that same session.

@@ -315,7 +315,8 @@ function renderDrawer() {
     $('#d-actions').dataset.for = signature
     $('#d-actions').replaceChildren(...buttons)
   }
-  const pause = t.badge === 'Pausing' ? (t.toldPause ? 'Claude has read your pause and is finishing up.' : 'You asked for a pause. Claude reads that when the step it is on ends. That can take a few minutes, for example while it writes a large file.')
+  const pause = t.waiting ? 'Claude is waiting for something it started in the background, such as a test. It goes on by itself when that is done' + (t.badge === 'Pausing' ? ', and pauses then.' : '.') + ' Press Stop if you do not want to wait.'
+    : t.badge === 'Pausing' ? (t.toldPause ? 'Claude has read your pause and is finishing up.' : 'You asked for a pause. Claude reads that when the step it is on ends. That can take a few minutes, for example while it writes a large file.')
     : t.badge === 'Paused' && t.status === 'active' ? 'Paused. Press Resume work, and Claude continues where it stopped.' : ''
   if ($('#d-pause').textContent !== pause) {
     $('#d-pause').textContent = pause

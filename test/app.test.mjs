@@ -6,6 +6,7 @@ import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { openLink } from '../src/window.mjs'
+import { WAITS } from '../src/runner.mjs'
 import { execFileSync } from 'node:child_process'
 import { createApp } from '../src/app.mjs'
 
@@ -376,4 +377,62 @@ test('a picture from a step is served to the page only', async () => {
   for (const query of ['call=look&n=1', 'call=other&n=0', 'n=0']) assert.equal((await at(query)).status, 404)
   assert.equal((await at('call=look&n=0', { cookie }, 99999)).status, 404)
   assert.equal((await at('call=look&n=0', {})).status, 403)
+})
+
+test('a session stays connected while its background work runs, and ends after that', async () => {
+  const folder = path.join(tmp, 'background'); fs.mkdirSync(folder)
+  const signal = () => { let go; const p = new Promise(r => (go = r)); return Object.assign(p, { go }) }
+  const start = name => {
+    const s = { workOver: signal(), closed: false, killed: signal() }
+    s.app = createApp({ port: 0, dataDir: path.join(tmp, name), createSdkMcpServer: o => o, sessionStatuses: async () => new Map(), readUsage: async () => null, openLink,
+      query: ({ prompt, options }) => {
+        const input = prompt[Symbol.asyncIterator](), sys = (subtype, more) => ({ type: 'system', subtype, ...more })
+        const says = text => ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'text', text }] } })
+        const result = { type: 'result', subtype: 'success', is_error: false, queued_turn_count: 0 }
+        async function* messages() {
+          yield sys('init'); await input.next()
+          input.next().then(() => { s.closed = true })
+          yield sys('background_tasks_changed', { tasks: [{ task_id: 'a' }, { task_id: 'b', ambient: true }] })
+          yield says('waiting'); yield result
+          if (await Promise.race([s.workOver, s.killed]) === 'killed') return
+          yield sys('background_tasks_changed', { tasks: [] })
+          if (name !== 'bg-silent') {
+            yield sys('session_state_changed', { state: 'running' })
+            await new Promise(r => setTimeout(r, 120)) // longer than WAITS.wake below
+            s.closedEarly = s.closed
+            await options.mcpServers.board.tools.find(t => t.name === 'rename_ticket').handler({ title: 'Reached the board' })
+            yield says('finished'); yield result
+          }
+          while (!s.closed) await new Promise(r => setTimeout(r, 5))
+        }
+        return Object.assign(messages(), { interrupt: async () => {}, close: () => s.killed.go('killed') })
+      } })
+    const p = s.app.board.addProject({ folder, name: 'Background', git: false })
+    s.t = s.app.board.addTicket({ projectId: p.id, description: 'test in the background' })
+    s.app.changed()
+    return s
+  }
+  const until = async check => { for (let i = 0; i < 200 && !check(); i++) await new Promise(r => setTimeout(r, 10)); assert.ok(check()) }
+  const badge = s => s.app.board.view().tickets[0].badge
+  const kept = { ...WAITS }
+  WAITS.wake = 60
+  try {
+    const goesOn = start('bg-on')
+    await until(() => badge(goesOn) === 'Background work')
+    assert.equal(goesOn.closed, false)
+    goesOn.workOver.go()
+    await until(() => goesOn.t.status === 'review')
+    assert.equal(goesOn.closedEarly, false); assert.equal(goesOn.t.title, 'Reached the board'); assert.equal(goesOn.t.lastReply, 'finished'); assert.equal(goesOn.t.waiting, false)
+
+    const silent = start('bg-silent') // the work ends, but Claude has nothing to add
+    await until(() => badge(silent) === 'Background work')
+    silent.workOver.go()
+    await until(() => silent.t.status === 'review')
+    assert.equal(silent.t.error, null)
+
+    WAITS.background = 60
+    const endless = start('bg-endless')
+    await until(() => endless.t.status === 'review')
+    assert.equal(endless.t.error, null); assert.equal(endless.t.lastReply, 'waiting')
+  } finally { Object.assign(WAITS, kept) }
 })
