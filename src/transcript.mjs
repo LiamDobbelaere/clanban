@@ -16,13 +16,15 @@ const strip = s => s.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, ''
 // The pictures a step gave Claude to look at.
 const picturesOf = result => Array.isArray(result?.content) ? result.content.filter(b => b.type === 'image' && /^image\/(png|jpeg|gif|webp)$/.test(b.source?.media_type)) : []
 
-export async function readChat(file, limit = 400) {
+// `results: false` leaves out what steps came back with. That is most of a transcript, so reading all of it is much faster.
+export async function readChat(file, { limit = 400, results = true } = {}) {
   const lines = (await fs.readFile(file, 'utf8')).split('\n')
   const items = []
   const boardCalls = new Map()
   const steps = new Map()
   for (const line of lines) {
     if (!line.includes('"type":"user"') && !line.includes('"type":"assistant"')) continue
+    if (!results && line.includes('"tool_use_id"')) continue
     let j
     try { j = JSON.parse(line) } catch { continue } // the last line may still be being written
     if (j.isSidechain || j.isMeta || j.isCompactSummary || (j.type !== 'user' && j.type !== 'assistant')) continue
@@ -43,7 +45,7 @@ export async function readChat(file, limit = 400) {
       else if (text.includes(ASK.trim())) items.push({ who: 'user', asked: true, text: text.replace(ASK.trim(), '').trim(), images, at: j.timestamp })
       else items.push({ who: 'user', text, images, at: j.timestamp })
     } else for (const b of blocks) {
-      if (b.type === 'text' && b.text.trim()) items.push({ who: 'claude', text: b.text, at: j.timestamp })
+      if (b.type === 'text' && b.text.trim()) items.push({ who: 'claude', text: b.text, at: j.timestamp, ...(j.message.stop_reason === 'end_turn' && { last: true }) })
       else if (b.type === 'tool_use' && BOARD_TOOLS[b.name]) boardCalls.set(b.id, b)
       else if (b.type === 'thinking' && b.thinking?.trim()) items.push({ who: 'thinking', text: b.thinking, at: j.timestamp })
       else if (b.type === 'tool_use' && !HIDDEN_TOOLS.test(b.name)) {
@@ -54,6 +56,17 @@ export async function readChat(file, limit = 400) {
     }
   }
   return { total: items.length, items: items.slice(-limit) }
+}
+
+// How often the user sent feedback on a finished result. Questions do not count, nor does what they add while Claude works.
+export function countRounds(history, items) {
+  let rounds = 0, finished = false
+  for (const i of [...(history ?? []).map(h => ({ ...h, last: h.who === 'claude' })), ...items]) {
+    if (i.last) finished = true
+    else if (i.who === 'tool') finished = false
+    else if (i.who === 'user' && !i.asked) { if (finished) rounds++; finished = false }
+  }
+  return rounds
 }
 
 // One step in full: what Claude ran, and what came back once it is done. Null if the transcript does not have it.

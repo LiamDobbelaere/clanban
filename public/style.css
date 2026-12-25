@@ -63,6 +63,9 @@ code { font-family: "Cascadia Code", Consolas, monospace; font-size: .92em; back
 .lane > h2 { font-size: 13px; font-weight: 500; color: var(--soft); min-height: 46px; padding: 8px 10px 6px 16px; display: flex; align-items: center; gap: 8px; }
 .lane > h2 .count { font-variant-numeric: tabular-nums; opacity: .8; }
 .lane > h2 button { margin-left: auto; padding: 3px 11px; color: var(--ink); }
+.lane > h2 .order { margin-left: auto; min-width: 0; padding: 3px 4px; border: 0; border-radius: 9px; background: none; color: var(--soft); font-size: 12px; cursor: pointer; }
+.lane > h2 .order:hover { background: var(--hover); color: var(--ink); }
+.order option { background: var(--card); color: var(--ink); }
 .lane[data-status=review].has > h2 { color: var(--ink); }
 .cards { flex: 1; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--picked) transparent; padding: 2px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
 .empty { color: var(--soft); padding: 4px 8px; font-size: 13px; }

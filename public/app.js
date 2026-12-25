@@ -164,6 +164,9 @@ function ago(at) {
 }
 
 // The newest is on top, and a question counts too. While a ticket works, only its start does, or the cards would keep swapping places.
+const rounds = t => t.rounds ? `${t.rounds} ${t.rounds === 1 ? 'round' : 'rounds'}` : ''
+const ROUNDS = 'How often you sent feedback on a finished result'
+let mostRounds = false // the order of Needs review and Done
 const touched = t => t.status === 'active' ? t.changedAt : Math.max(t.changedAt, t.lastEventAt ?? 0)
 
 // Columns and cards stay the same elements between updates, so scrolling, focus and pictures are left alone.
@@ -172,7 +175,7 @@ const cards = new Map() // ticket id -> { node, ago, look }
 function renderBoard() {
   if (!lanes.size) for (const [status, name] of Object.entries(LANES)) {
     const count = el('span', { className: 'count' }), box = el('div', { className: 'cards' }), empty = el('p', { className: 'empty', textContent: EMPTY[status] })
-    const lane = el('section', { className: 'lane' }, el('h2', {}, name, count, status === 'new' ? el('button', { textContent: 'New ticket', onclick: () => editTicket() }) : null), box)
+    const lane = el('section', { className: 'lane' }, el('h2', {}, name, count, status === 'new' ? el('button', { textContent: 'New ticket', onclick: () => editTicket() }) : null, ['review', 'done'].includes(status) ? orderPicker() : null), box)
     lane.dataset.status = status
     lanes.set(status, { lane, count, box, empty })
     $('#board').append(lane)
@@ -181,13 +184,21 @@ function renderBoard() {
   const mine = state.tickets.filter(t => t.projectId === projectId())
   for (const [status, { lane, count, box, empty }] of lanes) {
     const list = mine.filter(t => t.status === status)
-    if (status !== 'new') list.sort((a, b) => touched(b) - touched(a))
+    if (status !== 'new') list.sort((a, b) => (mostRounds && ['review', 'done'].includes(status) && b.rounds - a.rounds) || touched(b) - touched(a))
     lane.classList.toggle('has', list.length > 0)
     count.textContent = list.length || ''
+    const pick = lane.querySelector('.order')
+    if (pick) { pick.hidden = !list.some(t => t.rounds); pick.value = mostRounds ? 'rounds' : '' }
     place(box, list.length ? list.map(card) : [empty])
   }
   for (const id of cards.keys()) if (!mine.some(t => t.id === id)) cards.delete(id)
   if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true }) // moving a card takes its focus away
+}
+function orderPicker() {
+  const pick = el('select', { className: 'order', title: ROUNDS, onchange: () => { mostRounds = pick.value === 'rounds'; renderBoard(); for (const { box } of lanes.values()) box.scrollTop = 0 } },
+    el('option', { value: '', textContent: 'Latest' }), el('option', { value: 'rounds', textContent: 'Most rounds' }))
+  pick.setAttribute('aria-label', 'Order')
+  return pick
 }
 function place(box, nodes) {
   for (const n of [...box.children]) if (!nodes.includes(n)) n.remove()
@@ -200,7 +211,8 @@ function card(t) {
     cards.set(t.id, { node, ago: el('span') })
   }
   const c = cards.get(t.id)
-  c.ago.textContent = `#${t.id} · ${ago(touched(t))}`
+  c.ago.textContent = [`#${t.id}`, rounds(t), ago(touched(t))].filter(Boolean).join(' · ')
+  c.ago.title = t.rounds ? ROUNDS + ': ' + t.rounds : ''
   const excerpt = t.status === 'new' ? (t.error ?? t.description) : t.status === 'review' ? (t.error ?? t.lastReply ?? t.description) : t.description
   const plain = excerpt.replace(/[*`#]+/g, '').trim(), title = t.title
   const repeats = title.endsWith('…') ? plain.startsWith(title.slice(0, -1)) : plain.split('\n')[0].trim() === title // the title is often its first line
@@ -276,7 +288,7 @@ function renderDrawer() {
   if (!t) { openId = null; return }
   $('#d-title').textContent = t.title
   $('#d-badge').className = 'badge ' + tone(t)
-  $('#d-badge').textContent = `#${t.id} · ${t.badge}`
+  $('#d-badge').textContent = [`#${t.id}`, t.badge, rounds(t)].filter(Boolean).join(' · ')
   const problem = t.proposed ? `Claude suggested this ticket while working on #${t.from}. It starts once you approve it.`
     : t.flag === 'interrupted' ? 'This session was interrupted, probably because the board was closed while it worked.'
     : t.flag === 'stopped' ? 'You stopped this session. Send feedback to continue it.'

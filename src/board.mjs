@@ -83,6 +83,7 @@ export class Board {
       answering: false, // a question from the user: the ticket stays where it is meanwhile
       sessionId: null, started: false, transcript: null, worktree: null, inApp: false, appBusy: false,
       outbox: null, failed: null, asks: [], lastReply: null,
+      rounds: 0, // how often the user sent feedback on a finished result
       createdAt: this.now(), changedAt: this.now(), lastEventAt: null,
     }
     this.data.tickets.push(t)
@@ -161,6 +162,7 @@ export class Board {
     if (t.status === 'new') throw new UserError('This ticket has not started yet. Edit its description instead.')
     if (t.appBusy) throw new UserError('This session is working in the Claude app right now. Continue there, or wait until it is done.')
     if (t.asks.length) throw new UserError('This session is waiting for your answer first.')
+    if (t.rounds != null && (['confirmed', 'done'].includes(t.status) || ['finished', 'wrapup'].includes(t.flag))) t.rounds++
     t.wrapping = t.answering = false
     t.files.push(...images)
     if (!(t.running && !t.stopping && deliver(text, images))) {
@@ -250,6 +252,8 @@ export class Board {
     t.lastEventAt = this.now()
     return { ticket: t, project: this.project(t.projectId), job }
   }
+  // Counted from the chat: for tickets from before the board kept count, and after work in the app.
+  counted(id, rounds) { this.ticket(id).rounds = rounds }
   progress(id, { started, transcript, worktree, reply } = {}) {
     const t = this.ticket(id)
     t.lastEventAt = this.now()
@@ -396,7 +400,7 @@ export class Board {
         id: t.id, projectId: t.projectId, title: t.title, description: t.description, images: t.images, picture: t.picture, from: t.from, proposed: t.proposed, status: t.status, flag: t.flag, error: t.error,
         badge: badge(t), running: t.running || t.appBusy, canStop: t.running && !t.stopping, toldPause: t.toldPause, waiting: !!t.waiting, answering: !!t.answering, asks: t.asks, appBusy: t.appBusy,
         canRetry: t.status === 'new' ? !!t.error : !!t.failed, hasSession: t.started, pending: t.outbox?.kind === 'feedback' ? { text: t.outbox.text, images: t.outbox.images } : null,
-        lastReply: t.lastReply, changedAt: t.changedAt, lastEventAt: t.lastEventAt,
+        lastReply: t.lastReply, rounds: t.rounds ?? 0, changedAt: t.changedAt, lastEventAt: t.lastEventAt,
       })),
     }
   }

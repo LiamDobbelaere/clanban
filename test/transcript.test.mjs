@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { readChat, readPicture, readStep } from '../src/transcript.mjs'
+import { countRounds, readChat, readPicture, readStep } from '../src/transcript.mjs'
+import { ASK, BOARD } from '../src/prompts.mjs'
 
 test('a transcript becomes a readable chat', async () => {
   const user = (content, more) => ({ type: 'user', message: { content }, ...more })
@@ -54,5 +55,25 @@ test('thinking is kept, and a step can be read in full', async () => {
     for (const [id, n] of [['b', 1], ['b', NaN], ['a', 0], ['c', 0], ['z', 0]]) assert.equal(await readPicture(file, id, n), null)
     assert.equal((await readStep(file, 'c')).result, null)
     assert.equal(await readStep(file, 'z'), null)
+  } finally { fs.unlinkSync(file) }
+})
+
+test('rounds of older tickets are counted from what was said', async () => {
+  const user = text => ({ type: 'user', message: { content: text } })
+  const claude = (text, stop_reason) => ({ type: 'assistant', message: { stop_reason, content: [{ type: 'text', text }] } })
+  const step = { type: 'assistant', message: { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'a', name: 'Bash', input: { command: 'ls' } }] } }
+  const file = path.join(os.tmpdir(), `clanban-rounds-${process.pid}.jsonl`)
+  fs.writeFileSync(file, [
+    user('make it'), claude('On it.', 'tool_use'), step, user('also this'), claude('Done.', 'end_turn'),
+    user('why?' + ASK), claude('Because.', 'end_turn'),
+    user('change it'), user('and that'), claude('Done.', 'end_turn'),
+    user(BOARD + 'the user resumed work.'), claude('Already done.', 'end_turn'),
+  ].map(l => JSON.stringify(l)).join('\n'))
+  try {
+    const { items } = await readChat(file)
+    assert.equal(countRounds(null, items), 1)
+    const before = [{ who: 'user', text: 'make it' }, { who: 'claude', text: 'Done.' }, { who: 'user', text: 'again' }, { who: 'claude', text: 'Done.' }, { who: 'note', text: 'moved' }]
+    assert.equal(countRounds(before, []), 1)
+    assert.equal(countRounds(before, items), 3)
   } finally { fs.unlinkSync(file) }
 })

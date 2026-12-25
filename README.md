@@ -30,6 +30,8 @@ From then on, start it with the shortcut, which you can copy to your desktop or 
 
 New tickets are picked up from the top, and you can drag them into another order. In the other columns, the ticket that changed last is on top.
 
+A card also shows its **rounds**: how often you sent feedback after Claude had finished. Questions do not count, nor does what you add while Claude is working. Needs review and Done can put the tickets with the most rounds first.
+
 Open a ticket to read its chat, send feedback, rename it, and answer Claude's questions and permission requests. A session that waits for your answer does not take up a slot. Paste, drop or choose images in a ticket or in feedback, and Claude sees them too. The button beside the ✕, or a double-click on the top bar, switches between the middle of the window and full screen.
 
 **Steps** in the chat fold out to show what Claude thought and did in between its messages. Click a step to see the command and its result; a red one failed. Pictures Claude looked at are shown small at the right; click one to see it large. The thinking is a summary Claude Code provides, and asking for it does not make Claude think more.

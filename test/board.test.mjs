@@ -359,3 +359,18 @@ test('a done ticket, and earlier work without a session, can be asked too', () =
   b.ask(t.id, { text: 'why?' }); b.next(); b.progress(t.id, { started: true }); b.ended(t.id)
   assert.equal(t.status, 'done')
 })
+
+test('a round is feedback on a finished result, and nothing else', () => {
+  const { b, t, run } = setup()
+  const rounds = () => b.view().tickets[0].rounds
+  run(t, 'start'); b.feedback(1, { text: 'while it works' }, () => true); b.ended(1)
+  assert.equal(rounds(), 0)
+  b.ask(1, { text: 'why?' }); run(t, 'ask'); b.ended(1)
+  assert.equal(rounds(), 0)
+  b.feedback(1, { text: 'one' }); b.feedback(1, { text: 'one, continued' }); run(t, 'feedback')
+  assert.equal(rounds(), 1)
+  b.stop(1); b.ended(1); b.feedback(1, { text: 'go on, but differently' }); run(t, 'feedback'); b.ended(1)
+  assert.equal(rounds(), 1)
+  b.confirm(1); b.feedback(1, { text: 'two' })
+  assert.equal(rounds(), 2)
+})

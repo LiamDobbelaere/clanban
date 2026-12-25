@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { Board, UserError } from './board.mjs'
 import { Runner } from './runner.mjs'
 import { IMAGE_ID, Images } from './images.mjs'
-import { readChat, readPicture, readStep } from './transcript.mjs'
+import { countRounds, readChat, readPicture, readStep } from './transcript.mjs'
 import { ASK } from './prompts.mjs'
 import { checkBranch, inspectFolder, pushBase, removeWorktree, wrapUpProblem } from './project.mjs'
 
@@ -52,10 +52,22 @@ export function createApp({ port, dataDir, query, createSdkMcpServer, openInApp,
     if (!statuses) return
     for (const t of open) {
       if (!board.appStatus(t.id, statuses.get(t.sessionId))) continue
-      const chat = !t.appBusy && t.transcript && await readChat(t.transcript).catch(() => null)
-      if (chat) board.progress(t.id, { reply: chat.items.findLast(i => i.who === 'claude')?.text })
+      const chat = !t.appBusy && t.transcript && await readChat(t.transcript, { limit: Infinity, results: false }).catch(() => null)
+      if (chat) {
+        board.progress(t.id, { reply: chat.items.findLast(i => i.who === 'claude')?.text })
+        board.counted(t.id, countRounds(t.history, chat.items))
+      }
       changed()
     }
+  }
+
+  async function countOldRounds() {
+    for (const t of board.data.tickets.filter(t => t.rounds == null)) {
+      const { items } = t.transcript ? await readChat(t.transcript, { limit: Infinity, results: false }).catch(() => ({ items: [] })) : { items: [] }
+      if (closing) return
+      if (board.data.tickets.includes(t)) board.counted(t.id, countRounds(t.history, items))
+    }
+    changed()
   }
 
   // ---- how much of the Claude plan is used; only looked up when a page asks, and pages share one look
@@ -219,6 +231,7 @@ export function createApp({ port, dataDir, query, createSdkMcpServer, openInApp,
     server.on('close', () => clearInterval(following))
     for (const t of board.unverified()) checkWrapUp(t)
     changed()
+    countOldRounds()
   })
   async function close() {
     closing = true
