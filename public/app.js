@@ -200,7 +200,8 @@ function card(t) {
   c.ago.textContent = `#${t.id} · ${ago(t.changedAt)}`
   const excerpt = t.status === 'new' ? (t.error ?? t.description) : t.status === 'review' ? (t.error ?? t.lastReply ?? t.description) : t.description
   const plain = excerpt.replace(/[*`#]+/g, '').trim(), title = t.title
-  const preview = (plain.startsWith(title.replace(/…$/, '')) ? plain.slice(title.length).trim() : plain).slice(0, 400) // the title is often its first line
+  const repeats = title.endsWith('…') ? plain.startsWith(title.slice(0, -1)) : plain.split('\n')[0].trim() === title // the title is often its first line
+  const preview = (repeats ? plain.slice(title.length).trim() : plain).slice(0, 400)
   const look = JSON.stringify([title, preview, t.picture, t.badge, tone(t)])
   c.node.className = 'card' + (t.id === openId ? ' open' : '')
   c.node.draggable = t.status !== 'active'
@@ -401,6 +402,7 @@ async function sendText(action) {
 }
 $('#d-text').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#d-feedback').requestSubmit() }
 $('#d-close').onclick = closeTicket
+board.addEventListener('click', e => { if (!e.target.closest('button')) closeTicket() }) // beside the ticket
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) closeTicket() })
 
 // The chat stays at its newest message until the user scrolls up, also while images are still loading.
@@ -410,6 +412,27 @@ const noteEnd = () => { const b = $('#d-body'); atEnd = b.scrollHeight - b.scrol
 $('#d-body').addEventListener('scroll', noteEnd)
 $('#d-body').addEventListener('toggle', noteEnd, true) // opening steps to read them also counts as leaving the end
 $('#d-body').addEventListener('load', toEnd, true)
+
+// ---- full screen, remembered for the next ticket
+function setFull(full) {
+  const body = $('#d-body'), top = () => body.getBoundingClientRect().top
+  noteEnd()
+  const wasAtEnd = atEnd
+  // What is being read stays where it is, although every line gets another length.
+  const reading = [...$('#d-chat').children].find(n => n.getBoundingClientRect().bottom > top())
+  const box = reading?.getBoundingClientRect(), part = box && (top() - box.top) / box.height
+  $('#drawer').classList.toggle('full', full)
+  const name = full ? 'Leave full screen' : 'Full screen'
+  $('#d-full').title = name
+  $('#d-full').setAttribute('aria-label', name)
+  if (wasAtEnd) body.scrollTop = body.scrollHeight
+  else if (reading) { const now = reading.getBoundingClientRect(); body.scrollTop += now.top + part * now.height - top() }
+}
+setFull(localStorage.full === 'yes')
+const toggleFull = () => { const full = !$('#drawer').classList.contains('full'); localStorage.full = full ? 'yes' : 'no'; setFull(full) }
+$('#d-full').onclick = toggleFull
+$('.drawer-head').onmousedown = e => { if (e.detail > 1 && !e.target.closest('h2')) e.preventDefault() } // or it selects text
+$('.drawer-head').ondblclick = e => { if (!e.target.closest('button, h2')) toggleFull() }
 
 async function loadChat(t, again) {
   const key = [t.id, t.lastEventAt, t.changedAt, JSON.stringify(t.pending)].join()
