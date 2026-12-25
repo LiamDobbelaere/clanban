@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { Board, UserError } from './board.mjs'
 import { Runner } from './runner.mjs'
 import { IMAGE_ID, Images } from './images.mjs'
-import { readChat, readStep } from './transcript.mjs'
+import { readChat, readPicture, readStep } from './transcript.mjs'
 import { ASK } from './prompts.mjs'
 import { checkBranch, inspectFolder, pushBase, removeWorktree, wrapUpProblem } from './project.mjs'
 
@@ -170,6 +170,11 @@ export function createApp({ port, dataDir, query, createSdkMcpServer, openInApp,
   const COOKIE = `clanban_${port}`
   const fromPage = req => (req.headers.cookie ?? '').split('; ').includes(`${COOKIE}=${key}`)
 
+  async function stepPicture(id, params) {
+    const { transcript } = board.ticket(id), call = params.get('call')
+    return call && transcript ? readPicture(transcript, call, Number(params.get('n'))) : null
+  }
+
   const server = http.createServer(async (req, res) => {
     if (!allowed(req)) { res.writeHead(403); return res.end() }
     const url = new URL(req.url, `http://127.0.0.1:${port}`)
@@ -177,9 +182,9 @@ export function createApp({ port, dataDir, query, createSdkMcpServer, openInApp,
       res.writeHead(403, { 'content-type': 'application/json' })
       return res.end(JSON.stringify({ error: 'Only the board\'s own page can use this. If this is the page, reload it.' }))
     }
-    const image = req.method === 'GET' && url.pathname.match(/^\/api\/images\/([\w.]+)$/)
+    const image = req.method === 'GET' && url.pathname.match(/^\/api\/(?:images\/([\w.]+)|tickets\/(\d+)\/picture)$/)
     if (image) {
-      const found = images.read(image[1])
+      const found = image[1] ? images.read(image[1]) : await stepPicture(Number(image[2]), url.searchParams).catch(() => null)
       if (!found) { res.writeHead(404); return res.end() }
       res.writeHead(200, { 'content-type': found.type, 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=31536000, immutable' })
       return res.end(found.bytes)

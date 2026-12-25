@@ -13,6 +13,9 @@ const imagesIn = text => [...text.matchAll(IMAGE_MARK)].map(m => m[1])
 const textOf = content => typeof content === 'string' ? content : (content ?? []).filter(b => b.type === 'text').map(b => b.text).join('\n')
 const strip = s => s.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim()
 
+// The pictures a step gave Claude to look at.
+const picturesOf = result => Array.isArray(result?.content) ? result.content.filter(b => b.type === 'image' && /^image\/(png|jpeg|gif|webp)$/.test(b.source?.media_type)) : []
+
 export async function readChat(file, limit = 400) {
   const lines = (await fs.readFile(file, 'utf8')).split('\n')
   const items = []
@@ -28,7 +31,7 @@ export async function readChat(file, limit = 400) {
     if (j.type === 'user') {
       for (const b of blocks) {
         const step = b.type === 'tool_result' && steps.get(b.tool_use_id)
-        if (step) Object.assign(step, { done: true, failed: !!b.is_error })
+        if (step) Object.assign(step, { done: true, failed: !!b.is_error, pictures: picturesOf(b).length })
         const call = b.type === 'tool_result' && !b.is_error && boardCalls.get(b.tool_use_id)
         if (call) items.push({ ...BOARD_TOOLS[call.name](call.input, textOf(b.content)), at: j.timestamp })
       }
@@ -44,7 +47,7 @@ export async function readChat(file, limit = 400) {
       else if (b.type === 'tool_use' && BOARD_TOOLS[b.name]) boardCalls.set(b.id, b)
       else if (b.type === 'thinking' && b.thinking?.trim()) items.push({ who: 'thinking', text: b.thinking, at: j.timestamp })
       else if (b.type === 'tool_use' && !HIDDEN_TOOLS.test(b.name)) {
-        const step = { who: 'tool', id: b.id, name: b.name.replace(/^mcp__(.+?)__/, '$1: '), text: toolDetail(b.input, j.cwd), done: false, failed: false, at: j.timestamp }
+        const step = { who: 'tool', id: b.id, name: b.name.replace(/^mcp__(.+?)__/, '$1: '), text: toolDetail(b.input, j.cwd), done: false, failed: false, pictures: 0, at: j.timestamp }
         steps.set(b.id, step)
         items.push(step)
       }
@@ -55,6 +58,17 @@ export async function readChat(file, limit = 400) {
 
 // One step in full: what Claude ran, and what came back once it is done. Null if the transcript does not have it.
 export async function readStep(file, id) {
+  const { call, result } = await findStep(file, id)
+  if (!call) return null
+  const said = result && strip(textOf(result.content)).replace(/<\/?tool_use_error>/g, '').replace(/\x1b\[[\d;]*m/g, '')
+  return { input: describe(call.input ?? {}), result: result ? cut(said) : null }
+}
+// One of the pictures a step came back with.
+export async function readPicture(file, id, n) {
+  const source = picturesOf((await findStep(file, id)).result)[n]?.source
+  return source ? { type: source.media_type, bytes: Buffer.from(source.data, 'base64') } : null
+}
+async function findStep(file, id) {
   let call, result
   for (const line of (await fs.readFile(file, 'utf8')).split('\n')) {
     if (!line.includes(id)) continue
@@ -65,10 +79,7 @@ export async function readStep(file, id) {
       else if (b.type === 'tool_result' && b.tool_use_id === id) result = b
     }
   }
-  if (!call) return null
-  const said = result && strip(textOf(result.content)).replace(/<\/?tool_use_error>/g, '').replace(/\x1b\[[\d;]*m/g, '')
-  const pictures = Array.isArray(result?.content) ? result.content.filter(b => b.type === 'image' && /^image\/(png|jpeg|gif|webp)$/.test(b.source?.media_type)) : []
-  return { input: describe(call.input ?? {}), result: result ? cut(said) : null, images: pictures.map(b => `data:${b.source.media_type};base64,${b.source.data}`) }
+  return { call, result }
 }
 
 // What the user needs to see before allowing a step, cut off visibly if it is very long.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { readChat, readStep } from '../src/transcript.mjs'
+import { readChat, readPicture, readStep } from '../src/transcript.mjs'
 
 test('a transcript becomes a readable chat', async () => {
   const user = (content, more) => ({ type: 'user', message: { content }, ...more })
@@ -48,8 +48,10 @@ test('thinking is kept, and a step can be read in full', async () => {
   try {
     const { items } = await readChat(file)
     assert.deepEqual(items.map(i => [i.who, i.text, i.done, i.failed]), [['thinking', 'Look first.', undefined, undefined], ['tool', 'List', true, true], ['tool', 'x.png', true, false], ['tool', 'sleep', false, false]])
-    assert.deepEqual(await readStep(file, 'a'), { input: 'ls\nls b', result: 'no b', images: [] })
-    assert.deepEqual((await readStep(file, 'b')).images, ['data:image/png;base64,AA'])
+    assert.deepEqual(await readStep(file, 'a'), { input: 'ls\nls b', result: 'no b' })
+    assert.deepEqual(items.map(i => i.pictures), [undefined, 0, 1, 0])
+    assert.deepEqual(await readPicture(file, 'b', 0), { type: 'image/png', bytes: Buffer.from('AA', 'base64') })
+    for (const [id, n] of [['b', 1], ['b', NaN], ['a', 0], ['c', 0], ['z', 0]]) assert.equal(await readPicture(file, id, n), null)
     assert.equal((await readStep(file, 'c')).result, null)
     assert.equal(await readStep(file, 'z'), null)
   } finally { fs.unlinkSync(file) }

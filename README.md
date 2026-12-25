@@ -30,7 +30,7 @@ From then on, start it with the shortcut, which you can copy to your desktop or 
 
 Open a ticket to read its chat, send feedback, rename it, and answer Claude's questions and permission requests. A session that waits for your answer does not take up a slot. Paste, drop or choose images in a ticket or in feedback, and Claude sees them too.
 
-**Steps** in the chat fold out to show what Claude thought and did in between its messages. Click a step to see the command and its result; a red one failed. The thinking is a summary Claude Code provides, and asking for it does not make Claude think more.
+**Steps** in the chat fold out to show what Claude thought and did in between its messages. Click a step to see the command and its result; a red one failed. Pictures Claude looked at are shown small at the right; click one to see it large. The thinking is a summary Claude Code provides, and asking for it does not make Claude think more.
 
 **What Claude can do on the board:** rename its own ticket, show you images in the chat, and add tickets for work that does not belong in its own. Added tickets say "Needs your OK" and wait until you approve them, unless you asked Claude to start them. A ticket that was started that way can only suggest further ones. Claude cannot confirm tickets, pause, or change settings. These tools work while the board runs the session, not when you continue it in the Claude app.
 

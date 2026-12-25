@@ -360,3 +360,20 @@ test('the effort chosen for a project is used from the next turn on', async () =
   assert.equal(calls.at(-1).options.effort, 'xhigh')
   assert.equal((await api('PATCH', `/projects/${p.id}`, { ...p, effort: 'huge' })).effort, null)
 })
+
+test('a picture from a step is served to the page only', async () => {
+  const file = path.join(tmp, 'pictures.jsonl')
+  fs.writeFileSync(file, [
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 'look', name: 'Read', input: { file_path: 'x.png' } }] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'look', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }] } },
+  ].map(l => JSON.stringify(l)).join('\n'))
+  const t = app.board.importTicket({ projectId: project.id, title: 'Pictures', description: 'look at these', history: [] })
+  t.transcript = file
+  const at = (query, headers = { cookie }, id = t.id) => fetch(`http://127.0.0.1:${port}/api/tickets/${id}/picture?${query}`, { headers })
+  const res = await at('call=look&n=0')
+  assert.equal(res.headers.get('content-type'), 'image/png')
+  assert.equal(Buffer.from(await res.arrayBuffer()).toString('base64'), PNG)
+  for (const query of ['call=look&n=1', 'call=other&n=0', 'n=0']) assert.equal((await at(query)).status, 404)
+  assert.equal((await at('call=look&n=0', { cookie }, 99999)).status, 404)
+  assert.equal((await at('call=look&n=0', {})).status, 403)
+})

@@ -435,7 +435,8 @@ async function loadChat(t, again) {
       }
       if (m.who === 'tool') count++
       tools.append(m.who === 'tool' ? stepRow(t.id, m) : el('div', { className: 'thought md' }, ...markdown(m.text)))
-      tools.firstChild.textContent = !count ? 'Thinking' : count === 1 ? '1 step' : `${count} steps`
+      const seen = [...tools.querySelectorAll('.call')].flatMap(row => stepRows.get(row.dataset.id).pictures)
+      tools.firstChild.replaceChildren(!count ? 'Thinking' : count === 1 ? '1 step' : `${count} steps`, thumbs(seen))
       continue
     }
     tools = null
@@ -444,8 +445,8 @@ async function loadChat(t, again) {
   if (chat.total > chat.items.length) nodes.unshift(el('p', { className: 'empty', textContent: 'Older messages are not shown here. Open the session in Claude to see everything.' }))
   if (t.pending) nodes.push(message('user', t.pending.text, t.pending.images, 'You, waiting to be sent'))
   // Images that are already on screen are kept, so the chat does not jump when it updates.
-  const shown = new Map([...document.querySelectorAll('#d-chat img')].map(i => [i.src, i]))
-  for (const n of nodes) for (const i of n.querySelectorAll('img')) if (shown.has(i.src)) i.replaceWith(shown.get(i.src))
+  const shown = new Map([...document.querySelectorAll('#d-chat .msg img')].map(i => [i.src, i]))
+  for (const n of nodes) for (const i of n.matches('.msg') ? n.querySelectorAll('img') : []) if (shown.has(i.src)) i.replaceWith(shown.get(i.src))
   const scrolled = [...document.querySelectorAll('#d-chat .call pre')].map(p => [p, p.scrollTop, p.scrollLeft])
   $('#d-chat').replaceChildren(...nodes)
   for (const [p, top, left] of scrolled) p.scrollTo(left, top)
@@ -454,26 +455,43 @@ async function loadChat(t, again) {
   if (t.running && !again) setTimeout(loadChat, 1000, t, true)
 }
 // A step opens to show what Claude ran and what came back. Its row is kept between updates, so it stays open while Claude works.
-const stepRows = new Map() // call id -> { row, update }
+const stepRows = new Map() // call id -> { row, pictures, update }
+// Small pictures at the right of a step, or of a folded group of steps: what Claude looked at. They open large.
+const THUMBS = 8
+function picture(ticketId, m, n) {
+  const href = `/api/tickets/${ticketId}/picture?call=${encodeURIComponent(m.id)}&n=${n}`
+  return el('a', { href, target: '_blank', title: m.text }, el('img', { src: href, alt: 'Picture Claude looked at', loading: 'lazy' }))
+}
+const thumbs = links => el('span', { className: 'thumbs' }, links.length > THUMBS ? `+${links.length - THUMBS}` : null, ...links.slice(-THUMBS))
 function stepRow(ticketId, m) {
   if (!m.id) return el('div', { textContent: m.name + (m.text ? ': ' + m.text : '') }) // nothing more is known about it
   if (!stepRows.has(m.id)) {
     const body = el('div', { className: 'call-body' })
     const row = el('details', { className: 'call' }, el('summary', { title: m.text }, el('span', { textContent: m.name + (m.text ? ': ' + m.text : '') })), body)
+    row.dataset.id = m.id
+    const pictures = [] // for the group's own line; the step has another set beside it
     let done, loaded = null // loaded: whether the step was done when its text was fetched
     const load = async () => {
       if (!row.open || loaded === done) return
       const now = loaded = done
       try {
-        const { input, result, images } = await api('GET', `/api/tickets/${ticketId}/step?call=${encodeURIComponent(m.id)}`)
+        const { input, result } = await api('GET', `/api/tickets/${ticketId}/step?call=${encodeURIComponent(m.id)}`)
         if (loaded !== now) return
-        body.replaceChildren(el('pre', { textContent: input }), result == null ? 'No result yet.' : result ? el('pre', { className: 'result', textContent: result }) : images.length ? '' : 'Done, without any text.',
-          ...images.map(src => el('img', { src, alt: 'Image Claude looked at' })))
+        body.replaceChildren(el('pre', { textContent: input }), result == null ? 'No result yet.' : result ? el('pre', { className: 'result', textContent: result }) : pictures.length ? '' : 'Done, without any text.',
+          ...pictures.map((_, n) => picture(ticketId, m, n)))
       } catch (e) { loaded = null; body.replaceChildren(e.message) }
       noteEnd()
     }
     row.ontoggle = load
-    stepRows.set(m.id, { row, update(m) { done = m.done; row.classList.toggle('failed', m.failed); load() } })
+    stepRows.set(m.id, { row, pictures, update(m) {
+      done = m.done
+      row.classList.toggle('failed', m.failed)
+      if (m.pictures > pictures.length) {
+        for (let n = pictures.length; n < m.pictures; n++) pictures.push(picture(ticketId, m, n))
+        row.firstChild.append(thumbs(pictures.map((_, n) => picture(ticketId, m, n))))
+      }
+      load()
+    } })
   }
   const { row, update } = stepRows.get(m.id)
   update(m)

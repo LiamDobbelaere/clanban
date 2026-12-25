@@ -119,13 +119,20 @@ code { font-family: "Cascadia Code", Consolas, monospace; font-size: .92em; back
 .tools > summary + * { margin-top: 6px; }
 .thought { margin: 8px 0; padding-left: 12px; border-left: 2px solid var(--line); }
 .call > summary { padding: 2px 0; }
+#d-chat :is(.tools, .call) > summary { width: 100%; }
+.thumbs { order: 1; margin-left: auto; flex: none; display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.thumbs a { display: block; line-height: 0; cursor: zoom-in; }
+.thumbs img { width: 30px; height: 30px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); background: var(--card); }
+.thumbs a:hover img { border-color: var(--soft); }
+.call .thumbs img { width: 24px; height: 24px; }
+:is(.tools, .call)[open] > summary > .thumbs { visibility: hidden; } /* shown bigger, or on the steps, just below */
 .call > summary span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
 .call.failed > summary { color: var(--red); }
 .call-body { margin: 4px 0 10px; display: grid; gap: 6px; }
 .call-body pre { margin: 0; max-height: 320px; overflow: auto; padding: 10px 13px; border-radius: 10px; background: var(--lane); color: var(--ink); font: 12px/1.5 "Cascadia Code", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .call-body .result { color: var(--soft); }
-.call-body img { max-width: 100%; max-height: 320px; border-radius: 8px; border: 1px solid var(--line); }
+.call-body a { justify-self: start; cursor: zoom-in; }
+.call-body img { display: block; max-width: 100%; max-height: 320px; border-radius: 8px; border: 1px solid var(--line); }
 .md > * + * { margin-top: 8px; }
 .md h3 { font-size: 15px; }
 .md ul, .md ol { margin-bottom: 0; padding-left: 22px; }
