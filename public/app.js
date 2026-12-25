@@ -156,8 +156,12 @@ function renderNotice() {
   notice(null)
 }
 
-const tone = t => t.error || t.flag === 'interrupted' ? 'bad' : t.answering ? 'working' : needsYou(t) ? 'review' : t.running ? 'working' : t.status === 'done' ? 'done' : ''
-const badge = t => el('span', { className: 'badge ' + tone(t), textContent: t.badge })
+const isReady = t => t.badge === 'Ready to review'
+const isDraft = t => isReady(t) && t.rounds === 0 // a result the user has not given feedback on
+const tone = t => isDraft(t) ? 'draft' : t.error || t.flag === 'interrupted' ? 'bad' : t.answering ? 'working' : needsYou(t) ? 'review' : t.running ? 'working' : t.status === 'done' ? 'done' : ''
+// On a card, a finished result says how far it is: a first draft, or its rounds.
+const label = t => isDraft(t) ? 'First draft' : isReady(t) && rounds(t) || t.badge
+const badge = t => el('span', { className: 'badge ' + tone(t), textContent: label(t), title: isDraft(t) ? 'You have not given feedback on this result yet' : isReady(t) ? ROUNDS : '' })
 function ago(at) {
   const min = Math.round((Date.now() - at) / 60000)
   return min < 1 ? 'just now' : min < 60 ? `${min} min` : min < 1440 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`
@@ -211,13 +215,13 @@ function card(t) {
     cards.set(t.id, { node, ago: el('span') })
   }
   const c = cards.get(t.id)
-  c.ago.textContent = [`#${t.id}`, rounds(t), ago(touched(t))].filter(Boolean).join(' · ')
+  c.ago.textContent = [`#${t.id}`, !isReady(t) && rounds(t), ago(touched(t))].filter(Boolean).join(' · ')
   c.ago.title = t.rounds ? ROUNDS + ': ' + t.rounds : ''
   const excerpt = t.status === 'new' ? (t.error ?? t.description) : t.status === 'review' ? (t.error ?? t.lastReply ?? t.description) : t.description
   const plain = excerpt.replace(/[*`#]+/g, '').trim(), title = t.title
   const repeats = title.endsWith('…') ? plain.startsWith(title.slice(0, -1)) : plain.split('\n')[0].trim() === title // the title is often its first line
   const preview = (repeats ? plain.slice(title.length).trim() : plain).slice(0, 400)
-  const look = JSON.stringify([title, preview, t.picture, t.badge, tone(t)])
+  const look = JSON.stringify([title, preview, t.picture, label(t), tone(t)])
   c.node.className = 'card' + (t.id === openId ? ' open' : '')
   c.node.draggable = t.status !== 'active'
   if (c.look !== look) {
@@ -288,7 +292,7 @@ function renderDrawer() {
   if (!t) { openId = null; return }
   $('#d-title').textContent = t.title
   $('#d-badge').className = 'badge ' + tone(t)
-  $('#d-badge').textContent = [`#${t.id}`, t.badge, rounds(t)].filter(Boolean).join(' · ')
+  $('#d-badge').textContent = [`#${t.id}`, isDraft(t) ? label(t) : t.badge, rounds(t)].filter(Boolean).join(' · ')
   const problem = t.proposed ? `Claude suggested this ticket while working on #${t.from}. It starts once you approve it.`
     : t.flag === 'interrupted' ? 'This session was interrupted, probably because the board was closed while it worked.'
     : t.flag === 'stopped' ? 'You stopped this session. Send feedback to continue it.'

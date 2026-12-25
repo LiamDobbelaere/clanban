@@ -86,6 +86,7 @@ code { font-family: "Cascadia Code", Consolas, monospace; font-size: .92em; back
 .badge.working { color: var(--clay); }
 .badge.working::before { width: 9px; height: 9px; border-radius: 0; background: radial-gradient(circle, currentColor 1.4px, transparent 1.9px) 0 0 / 4.5px 4.5px; } /* Claude's four dots */
 .badge.review { color: var(--blue); }
+.badge.draft { color: var(--amber); }
 .badge.bad { color: var(--red); }
 .badge.done { color: var(--green); }
 @media (prefers-reduced-motion: no-preference) {
