@@ -163,6 +163,9 @@ function ago(at) {
   return min < 1 ? 'just now' : min < 60 ? `${min} min` : min < 1440 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`
 }
 
+// The newest is on top, and a question counts too. While a ticket works, only its start does, or the cards would keep swapping places.
+const touched = t => t.status === 'active' ? t.changedAt : Math.max(t.changedAt, t.lastEventAt ?? 0)
+
 // Columns and cards stay the same elements between updates, so scrolling, focus and pictures are left alone.
 const lanes = new Map() // status -> { lane, count, box, empty }
 const cards = new Map() // ticket id -> { node, ago, look }
@@ -178,7 +181,7 @@ function renderBoard() {
   const mine = state.tickets.filter(t => t.projectId === projectId())
   for (const [status, { lane, count, box, empty }] of lanes) {
     const list = mine.filter(t => t.status === status)
-    if (status !== 'new') list.sort((a, b) => status === 'review' ? a.changedAt - b.changedAt : b.changedAt - a.changedAt)
+    if (status !== 'new') list.sort((a, b) => touched(b) - touched(a))
     lane.classList.toggle('has', list.length > 0)
     count.textContent = list.length || ''
     place(box, list.length ? list.map(card) : [empty])
@@ -197,7 +200,7 @@ function card(t) {
     cards.set(t.id, { node, ago: el('span') })
   }
   const c = cards.get(t.id)
-  c.ago.textContent = `#${t.id} · ${ago(t.changedAt)}`
+  c.ago.textContent = `#${t.id} · ${ago(touched(t))}`
   const excerpt = t.status === 'new' ? (t.error ?? t.description) : t.status === 'review' ? (t.error ?? t.lastReply ?? t.description) : t.description
   const plain = excerpt.replace(/[*`#]+/g, '').trim(), title = t.title
   const repeats = title.endsWith('…') ? plain.startsWith(title.slice(0, -1)) : plain.split('\n')[0].trim() === title // the title is often its first line
