@@ -166,7 +166,7 @@ function ago(at) {
 // The newest is on top, and a question counts too. While a ticket works, only its start does, or the cards would keep swapping places.
 const rounds = t => t.rounds ? `${t.rounds} ${t.rounds === 1 ? 'round' : 'rounds'}` : ''
 const ROUNDS = 'How often you sent feedback on a finished result'
-let mostRounds = false // the order of Needs review and Done
+let mostRounds = true // the order of Needs review and Done
 const touched = t => t.status === 'active' ? t.changedAt : Math.max(t.changedAt, t.lastEventAt ?? 0)
 
 // Columns and cards stay the same elements between updates, so scrolling, focus and pictures are left alone.
@@ -196,7 +196,7 @@ function renderBoard() {
 }
 function orderPicker() {
   const pick = el('select', { className: 'order', title: ROUNDS, onchange: () => { mostRounds = pick.value === 'rounds'; renderBoard(); for (const { box } of lanes.values()) box.scrollTop = 0 } },
-    el('option', { value: '', textContent: 'Latest' }), el('option', { value: 'rounds', textContent: 'Most rounds' }))
+    el('option', { value: 'rounds', textContent: 'Most rounds' }), el('option', { value: '', textContent: 'Latest' }))
   pick.setAttribute('aria-label', 'Order')
   return pick
 }

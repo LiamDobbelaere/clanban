@@ -28,9 +28,9 @@ From then on, start it with the shortcut, which you can copy to your desktop or 
 | Confirmed | You are happy with it. Claude commits, merges and pushes. The board checks this with git, and moves the ticket back to Needs review if something is missing |
 | Done | Finished and pushed. Feedback still works here, and makes the ticket Active again |
 
-New tickets are picked up from the top, and you can drag them into another order. In the other columns, the ticket that changed last is on top.
+New tickets are picked up from the top, and you can drag them into another order. In Active and Confirmed, the ticket that changed last is on top.
 
-A card also shows its **rounds**: how often you sent feedback after Claude had finished. Questions do not count, nor does what you add while Claude is working. Needs review and Done can put the tickets with the most rounds first.
+A card also shows its **rounds**: how often you sent feedback after Claude had finished. Questions do not count, nor does what you add while Claude is working. Needs review and Done put the tickets with the most rounds first, and then the ones that changed last. A menu at the top of the column switches to only the latest.
 
 Open a ticket to read its chat, send feedback, rename it, and answer Claude's questions and permission requests. A session that waits for your answer does not take up a slot. Paste, drop or choose images in a ticket or in feedback, and Claude sees them too. The button beside the ✕, or a double-click on the top bar, switches between the middle of the window and full screen.
 
