@@ -35,7 +35,7 @@ export class Runner {
       const cwd = p.git ? await ensureWorktree(p, t) : p.folder
       if (p.git) this.board.progress(t.id, { worktree: cwd })
       if (!t.stopping) {
-        const typed = ['start', 'feedback', 'ask'].includes(job.kind)
+        const typed = ['start', 'feedback', 'ask'].includes(job.kind) || !!job.text
         input.push(this.#message(job.id, messageFor(job, t, p), job.kind === 'start' ? t.images : job.images, typed))
         run.query = this.query({ prompt: input, options: this.#options(t, p, cwd, run) })
         for await (const m of run.query) {

@@ -61,12 +61,12 @@ const base64 = blob => new Promise((done, fail) => {
   const reader = Object.assign(new FileReader(), { onload: () => done(reader.result.split(',')[1]), onerror: () => fail(reader.error) })
   reader.readAsDataURL(blob)
 })
-function imagePicker(box, form, fail) {
+function imagePicker(box, form, fail, changed = () => {}) {
   let ids = [], set = 0 // set: which ticket or dialog the images belong to, so a slow upload cannot land in the next one
   const chooser = el('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: () => { add(chooser.files); chooser.value = '' } })
-  const draw = () => box.replaceChildren(...ids.map(id => el('span', { className: 'thumb' }, el('img', { src: imageUrl(id), alt: 'Image to send' }),
+  const draw = () => { box.replaceChildren(...ids.map(id => el('span', { className: 'thumb' }, el('img', { src: imageUrl(id), alt: 'Image to send' }),
     Object.assign(el('button', { type: 'button', textContent: '✕', onclick: () => { ids = ids.filter(x => x !== id); draw() } }), { ariaLabel: 'Remove image' }))),
-    el('button', { type: 'button', className: 'quiet', textContent: ids.length ? 'Add another image' : 'Add image', title: 'You can also paste or drop images', onclick: () => chooser.click() }), chooser)
+    el('button', { type: 'button', className: 'quiet', textContent: ids.length ? 'Add another image' : 'Add image', title: 'You can also paste or drop images', onclick: () => chooser.click() }), chooser); changed() }
   async function add(files) {
     const mine = set
     for (const file of [...files].filter(f => f.type.startsWith('image/'))) {
@@ -265,14 +265,24 @@ board.addEventListener('drop', e => {
   if (to === 'aside') act('POST', `/api/tickets/${id}/aside`)
   else if (ticket(id).aside && to !== 'active') act('POST', `/api/tickets/${id}/back`, { before: before ?? null })
   else if (to === 'new') { if (Number(before) !== id) act('POST', `/api/tickets/${id}/order`, { before: before ?? null }) }
-  else if (to === 'confirmed') act('POST', `/api/tickets/${id}/confirm`)
+  else if (to === 'confirmed') {
+    if (openId) keepDraft()
+    const typed = drafts.get(id)
+    typed?.text.trim() || typed?.images.length ? openTicket(id) : act('POST', `/api/tickets/${id}/confirm`) // shows what would go along
+  }
   else { openTicket(id); $('#d-text').focus() }
 })
 board.addEventListener('dragend', e => { dragId = null; e.target.classList.remove('dragging'); clearDrop(); renderBoard() })
 
 // ---- one ticket
 let chatKey = null
-const feedbackImages = imagePicker($('#d-images'), $('#d-feedback'), flash)
+// What is typed goes along when the user confirms, and the button says so.
+function nameConfirm() {
+  const b = $('#d-confirm')
+  if (b) b.textContent = $('#d-text').value.trim() || feedbackImages.get().length ? 'Send and confirm' : 'Confirm'
+}
+$('#d-text').oninput = nameConfirm
+const feedbackImages = imagePicker($('#d-images'), $('#d-feedback'), flash, nameConfirm)
 const keepDraft = () => drafts.set(openId, { text: $('#d-text').value, images: feedbackImages.get() })
 function openTicket(id) {
   if (openId) keepDraft()
@@ -341,12 +351,13 @@ function renderDrawer() {
     canSend && (t.answering || (['review', 'done'].includes(t.status) && !t.running)) && Object.assign(button('Ask', () => sendText('ask')), { title: 'Claude answers right away and changes nothing. The ticket stays where it is.' }),
     canSend && el('button', { textContent: 'Send feedback', className: t.aside || t.status === 'review' ? '' : 'primary' }),
     t.aside && !t.running && button('Bring back', () => post('back'), 'primary'),
-    !t.aside && t.status === 'review' && !t.running && t.flag !== 'answer' && button('Confirm', () => post('confirm'), 'primary'),
+    !t.aside && t.status === 'review' && !t.running && t.flag !== 'answer' && Object.assign(button('Confirm', () => sendText('confirm'), 'primary'), { id: 'd-confirm' }),
   ].filter(Boolean)
   const signature = JSON.stringify([p.tryCommand && p.tryLabel, trying.has(t.id), t.id, t.title, t.description, t.images, t.proposed, t.aside, t.status, t.flag, t.running, t.canStop, t.canRetry, t.hasSession, t.asks.length, t.appBusy, t.answering, first === t, first?.id])
   if ($('#d-actions').dataset.for !== signature) {
     $('#d-actions').dataset.for = signature
     $('#d-actions').replaceChildren(...buttons)
+    nameConfirm()
   }
   const pause = t.waiting ? 'Claude is waiting for something it started in the background, such as a test. It goes on by itself when that is done' + (t.badge === 'Pausing' ? ', and pauses then.' : '.') + ' Press Stop if you do not want to wait.'
     : t.badge === 'Pausing' ? (t.toldPause ? 'Claude has read your pause and is finishing up.' : 'You asked for a pause. Claude reads that when the step it is on ends. That can take a few minutes, for example while it writes a large file.')
@@ -429,7 +440,7 @@ async function sendText(action) {
   try {
     await api('POST', `/api/tickets/${id}/${action}`, { text, images })
     drafts.delete(id)
-    if (openId === id) { $('#d-text').value = ''; feedbackImages.set(); atEnd = true; toEnd() }
+    if (openId === id) { $('#d-text').value = ''; feedbackImages.set(); nameConfirm(); atEnd = true; toEnd() }
   } catch (err) { flash(err.message) }
 }
 $('#d-text').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('#d-feedback').requestSubmit() }

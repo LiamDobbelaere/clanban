@@ -44,7 +44,7 @@ Open a ticket to read its chat, send feedback, rename it, and answer Claude's qu
 
 **While Claude works** you can send more feedback. It shows in the chat right away, and Claude reads it after the step it is on. If you stop the session before that, the message is kept: **Continue where it stopped** sends it again.
 
-**Ask**, next to "Send feedback", is for a question only: Claude answers right away, also while work is paused or other tickets are being worked on, changes nothing in the project, and the ticket stays where it is. "Send feedback" has Claude do something about it.
+**Ask**, next to "Send feedback", is for a question only: Claude answers right away, also while work is paused or other tickets are being worked on, changes nothing in the project, and the ticket stays where it is. "Send feedback" has Claude do something about it. If you type something and then press **Send and confirm**, Claude reads that first and ties the ticket up in the same go.
 
 A ticket that says **Background work** is waiting for something Claude started, such as a long test. Claude goes on by itself when that is done, and the ticket keeps its slot. After 30 minutes the board stops waiting.
 

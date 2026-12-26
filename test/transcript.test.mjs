@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { countRounds, readChat, readPicture, readStep } from '../src/transcript.mjs'
-import { ASK, BOARD } from '../src/prompts.mjs'
+import { ASK, BOARD, messageFor } from '../src/prompts.mjs'
 
 test('a transcript becomes a readable chat', async () => {
   const user = (content, more) => ({ type: 'user', message: { content }, ...more })
@@ -89,5 +89,21 @@ test('what the user sent while Claude worked is in the chat, and other queued th
   try {
     const { items } = await readChat(file)
     assert.deepEqual(items.map(i => [i.id, i.text, i.images, !!i.asked]), [['a', 'make it', [], false], ['b', 'also this', ['0123456789abcdef.png'], false], ['d', 'why?', [], true]])
+  } finally { fs.unlinkSync(file) }
+})
+
+test('what the user wrote with Confirm is theirs in the chat, and is not a round', async () => {
+  const file = path.join(os.tmpdir(), `clanban-confirm-${process.pid}.jsonl`)
+  const p = { git: true, wrapUp: 'merge', baseBranch: 'main', folder: 'D:/x' }, content = job => messageFor({ kind: 'wrapup', ...job }, {}, p)
+  const user = (id, text) => ({ type: 'user', uuid: id, message: { content: text } })
+  fs.writeFileSync(file, [
+    { type: 'assistant', message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Shall I?' }] } },
+    user('a', content({ text: 'No, it is fine' })), user('b', content({ images: ['x'] }) + '\n[Image 0123456789abcdef.png]'), user('c', content({})),
+  ].map(l => JSON.stringify(l)).join('\n'))
+  try {
+    const { items } = await readChat(file)
+    assert.deepEqual(items.map(i => [i.who, i.text.slice(0, 14), i.images ?? []]), [['claude', 'Shall I?', []], ['user', 'No, it is fine', []], ['board', 'the user revie', []],
+      ['user', '', ['0123456789abcdef.png']], ['board', 'the user revie', []], ['board', 'the user revie', []]])
+    assert.equal(countRounds([], items), 0)
   } finally { fs.unlinkSync(file) }
 })

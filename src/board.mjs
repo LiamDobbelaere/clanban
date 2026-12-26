@@ -214,20 +214,26 @@ export class Board {
     }
     t.files.push(...images)
   }
-  // The user is happy with it. Returns the ticket when the server should check whether anything is left to tie up:
+  // The user is happy with it. A message that goes along always gets to Claude, also if nothing is left to tie up.
+  // Returns the ticket when the server should check whether anything is left to tie up:
   // verified() then queues that, or moves the ticket to Done.
-  confirm(id) {
+  confirm(id, { text, images = [] } = {}) {
     const t = this.ticket(id)
     if (t.status !== 'review') throw new UserError('Only a ticket that needs review can be confirmed.')
     if (t.answering) throw new UserError('Claude is still answering your question.')
     if (t.running || t.appBusy) throw new UserError('This session is waiting for your answer first.')
+    text = text?.trim() ?? ''
+    const says = text || images.length
     t.failed = null
     t.inApp = false
-    if (!this.project(t.projectId).git) { this.#move(t, 'done'); return null }
+    if (!says && !this.project(t.projectId).git) { this.#move(t, 'done'); return null }
     this.#move(t, 'confirmed')
     t.wrapping = true
     t.wrapUpSent = false
-    return t
+    if (!says) return t
+    t.files.push(...images)
+    t.outbox = { kind: 'wrapup', text, images }
+    return null
   }
   stop(id) {
     const t = this.ticket(id)
@@ -272,7 +278,7 @@ export class Board {
     t.running = true
     t.sessionId ??= crypto.randomUUID()
     t.job = { ...job, id: crypto.randomUUID() }
-    t.sent = ['feedback', 'ask'].includes(job.kind) ? [{ id: t.job.id, text: job.text, images: job.images, asked: job.kind === 'ask', first: true }] : []
+    t.sent = hasWords(job) || job.kind === 'ask' ? [{ id: t.job.id, text: job.text, images: job.images, asked: job.kind === 'ask', first: true }] : []
     t.stopping = t.toldPause = false
     t.outbox = null
     if (job.kind === 'wrapup') t.wrapUpSent = true
@@ -441,17 +447,18 @@ export class Board {
         id: t.id, projectId: t.projectId, title: t.title, description: t.description, images: t.images, picture: t.picture, from: t.from, proposed: t.proposed, aside: !!t.aside, status: t.status, flag: t.flag, error: t.error,
         badge: badge(t), running: t.running || t.appBusy, canStop: t.running && !t.stopping, toldPause: t.toldPause, waiting: !!t.waiting, answering: !!t.answering, asks: t.asks, appBusy: t.appBusy,
         canRetry: t.status === 'new' ? !!t.error : !!t.failed, hasSession: t.started, sent: t.sent,
-        pending: [t.outbox, t.failed].filter(m => m?.kind === 'feedback').map(m => ({ text: m.text, images: m.images, failed: m === t.failed }))[0] ?? null,
+        pending: [t.outbox, t.failed].filter(hasWords).map(m => ({ text: m.text, images: m.images, failed: m === t.failed }))[0] ?? null,
         lastReply: t.lastReply, rounds: t.rounds ?? 0, changedAt: t.changedAt, lastEventAt: t.lastEventAt,
       })),
     }
   }
 }
 
-// Two messages that were both not sent yet become one. Anything but feedback gives way to it.
+// Two messages that were both not sent yet become one. Anything without words from the user gives way to it.
+const hasWords = m => ['feedback', 'wrapup'].includes(m?.kind) && !!(m.text || m.images?.length)
 function joined(a, b) {
-  if (a?.kind !== 'feedback') return b ?? a
-  if (b?.kind !== 'feedback') return a
+  if (!hasWords(a)) return b ?? a
+  if (!hasWords(b)) return a
   return { kind: 'feedback', text: [a.text, b.text].filter(Boolean).join('\n\n'), images: [...a.images, ...b.images] }
 }
 

@@ -1,6 +1,6 @@
 // Reads a session's transcript file into a simple chat log.
 import fs from 'node:fs/promises'
-import { ASK, BOARD, IMAGE_MARK } from './prompts.mjs'
+import { ASK, BOARD, CONFIRMED, IMAGE_MARK } from './prompts.mjs'
 
 const HIDDEN_TOOLS = /^(mcp__ccd_turn__|ToolSearch$|TodoWrite$|Task(Create|Update|List|Get)$)/
 // What the user sees when Claude uses a board tool, once that worked.
@@ -43,7 +43,11 @@ export async function readChat(file, { limit = 400, results = true } = {}) {
       const images = imagesIn(all), text = all.replace(IMAGE_MARK, '').trim()
       if ((!text && !images.length) || text.startsWith('<')) continue
       if (text.startsWith('[Request interrupted')) items.push({ who: 'note', text: 'Interrupted', at: j.timestamp })
-      else if (text.startsWith(BOARD)) items.push({ who: 'board', text: text.slice(BOARD.length), at: j.timestamp })
+      else if (text.includes(CONFIRMED)) {
+        const at = text.indexOf(CONFIRMED)
+        if (at || images.length) items.push({ who: 'user', confirmed: true, id: j.uuid, text: text.slice(0, at).trim(), images, at: j.timestamp })
+        items.push({ who: 'board', text: text.slice(at + BOARD.length), at: j.timestamp })
+      } else if (text.startsWith(BOARD)) items.push({ who: 'board', text: text.slice(BOARD.length), at: j.timestamp })
       else if (text.includes(ASK.trim())) items.push({ who: 'user', asked: true, id: j.uuid, text: text.replace(ASK.trim(), '').trim(), images, at: j.timestamp })
       else items.push({ who: 'user', id: j.uuid, text, images, at: j.timestamp })
     } else for (const b of blocks) {
@@ -60,13 +64,13 @@ export async function readChat(file, { limit = 400, results = true } = {}) {
   return { total: items.length, items: items.slice(-limit) }
 }
 
-// How often the user sent feedback on a finished result. Questions do not count, nor does what they add while Claude works.
+// How often the user sent feedback on a finished result. Questions do not count, nor does what they add while Claude works or when they confirm.
 export function countRounds(history, items) {
   let rounds = 0, finished = false
   for (const i of [...(history ?? []).map(h => ({ ...h, last: h.who === 'claude' })), ...items]) {
     if (i.last) finished = true
     else if (i.who === 'tool') finished = false
-    else if (i.who === 'user' && !i.asked) { if (finished) rounds++; finished = false }
+    else if (i.who === 'user' && !i.asked && !i.confirmed) { if (finished) rounds++; finished = false }
   }
   return rounds
 }

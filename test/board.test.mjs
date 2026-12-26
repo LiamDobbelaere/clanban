@@ -440,3 +440,27 @@ test('a new ticket comes back at the end of the line, or where it is dropped', (
   b.setAside(1); b.bringBack(1); assert.deepEqual(order(), [2, 3, 1])
   b.setAside(1); b.bringBack(1, 3); assert.deepEqual(order(), [2, 1, 3])
 })
+
+test('a message sent with Confirm reaches Claude, and the ticket is then tied up', () => {
+  const { b, t, run } = setup()
+  const view = () => b.view().tickets[0]
+  run(t, 'start'); b.ended(1)
+  assert.equal(b.confirm(1, { text: ' no ', images: ['a.png'] }), null, 'it runs, whatever git says')
+  assert.equal(view().status, 'confirmed'); assert.deepEqual(view().pending, { text: 'no', images: ['a.png'], failed: false })
+  assert.ok(b.usedImages().has('a.png'))
+  const { job } = run(t, 'wrapup')
+  assert.equal(job.text, 'no'); assert.equal(view().sent[0].text, 'no')
+  assert.equal(b.ended(1), t); b.verified(1, null)
+  assert.equal(view().status, 'done'); assert.equal(view().rounds, 0)
+
+  const second = setup()
+  second.run(second.t, 'start'); second.b.ended(1); second.b.confirm(1, { text: 'one' }); second.b.feedback(1, { text: 'wait' })
+  assert.equal(second.run(second.t, 'feedback').job.text, 'one\n\nwait', 'feedback before it ran takes the message along')
+})
+
+test('without git, a message with Confirm still gets to Claude first', () => {
+  const { b, t, run } = setup({ git: false })
+  run(t, 'start'); b.ended(1); b.confirm(1, { text: 'no' })
+  run(t, 'wrapup'); assert.equal(b.ended(1), t); b.verified(1, null)
+  assert.equal(t.status, 'done')
+})
