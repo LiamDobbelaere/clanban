@@ -28,6 +28,8 @@ From then on, start it with the shortcut, which you can copy to your desktop or 
 | Confirmed | You are happy with it. Claude commits, merges and pushes. The board checks this with git, and moves the ticket back to Needs review if something is missing |
 | Done | Finished and pushed. Feedback still works here, and makes the ticket Active again |
 
+**Set aside**, in every ticket that is not working, is for what you do not want to do, at least not now. The chat, the images and the work are kept, but nothing happens with the ticket. These tickets have a column of their own, which is hidden until you press "Set aside" at the top of the board. **Bring back** returns a ticket to the column it came from; a new one goes to the end of the line.
+
 New tickets are picked up from the top, and you can drag them into another order. In Active and Confirmed, the ticket that changed last is on top.
 
 A result you have not given feedback on yet says **First draft**. After that, the card shows its **rounds**: how often you sent feedback after Claude had finished. Questions do not count, nor does what you add while Claude is working. Needs review and Done put the tickets with the most rounds first, and then the ones that changed last. A menu at the top of the column switches to only the latest.

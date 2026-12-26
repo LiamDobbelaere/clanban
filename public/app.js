@@ -1,6 +1,6 @@
 const $ = s => document.querySelector(s)
-const LANES = { new: 'New', active: 'Active', review: 'Needs review', confirmed: 'Confirmed', done: 'Done' }
-const EMPTY = { new: 'Tickets here are picked up from the top.', active: 'No session is working.', review: 'Nothing is waiting for you.', confirmed: 'Drop a ticket here when you are happy with it. Claude then ties it up.', done: 'Nothing finished yet.' }
+const LANES = { new: 'New', active: 'Active', review: 'Needs review', confirmed: 'Confirmed', done: 'Done', aside: 'Set aside' }
+const EMPTY = { new: 'Tickets here are picked up from the top.', active: 'No session is working.', review: 'Nothing is waiting for you.', confirmed: 'Drop a ticket here when you are happy with it. Claude then ties it up.', done: 'Nothing finished yet.', aside: 'Drop a ticket here if you do not want to do it. Its work is kept.' }
 let state = null
 let offline = false
 let openId = null
@@ -122,7 +122,9 @@ const projectId = () => {
 const project = () => state.projects.find(p => p.id === projectId())
 const ticket = id => state.tickets.find(t => t.id === id)
 
-const needsYou = t => t.status === 'review' || t.proposed
+const needsYou = t => !t.aside && (t.status === 'review' || t.proposed)
+const laneOf = t => t.aside ? 'aside' : t.status
+let showAside = false // that column is hidden every time the board opens
 
 function render() {
   const has = state.projects.length > 0
@@ -158,7 +160,7 @@ function renderNotice() {
 
 const isReady = t => t.badge === 'Ready to review'
 const isDraft = t => isReady(t) && t.rounds === 0 // a result the user has not given feedback on
-const tone = t => isDraft(t) ? 'draft' : t.error || t.flag === 'interrupted' ? 'bad' : t.answering ? 'working' : needsYou(t) ? 'review' : t.running ? 'working' : t.status === 'done' ? 'done' : ''
+const tone = t => t.aside && !t.answering ? '' : isDraft(t) ? 'draft' : t.error || t.flag === 'interrupted' ? 'bad' : t.answering ? 'working' : needsYou(t) ? 'review' : t.running ? 'working' : t.status === 'done' ? 'done' : ''
 // On a card, a finished result says how far it is: a first draft, or its rounds.
 const label = t => isDraft(t) ? 'First draft' : isReady(t) && rounds(t) || t.badge
 const badge = t => el('span', { className: 'badge ' + tone(t), textContent: label(t), title: isDraft(t) ? 'You have not given feedback on this result yet' : isReady(t) ? ROUNDS : '' })
@@ -186,8 +188,14 @@ function renderBoard() {
   }
   const focused = document.activeElement?.closest?.('.card')
   const mine = state.tickets.filter(t => t.projectId === projectId())
+  const aside = mine.filter(t => t.aside).length
+  $('#show-aside').hidden = !aside && !showAside
+  $('#show-aside').textContent = `Set aside: ${aside}`
+  $('#show-aside').title = (showAside ? 'Hide' : 'Show') + ' the tickets you do not want to do'
+  $('#show-aside').setAttribute('aria-pressed', showAside)
+  lanes.get('aside').lane.hidden = !showAside
   for (const [status, { lane, count, box, empty }] of lanes) {
-    const list = mine.filter(t => t.status === status)
+    const list = mine.filter(t => laneOf(t) === status)
     if (status !== 'new') list.sort((a, b) => (mostRounds && ['review', 'done'].includes(status) && b.rounds - a.rounds) || touched(b) - touched(a))
     lane.classList.toggle('has', list.length > 0)
     count.textContent = list.length || ''
@@ -200,7 +208,7 @@ function renderBoard() {
 }
 function orderPicker() {
   const pick = el('select', { className: 'order', title: ROUNDS, onchange: () => { mostRounds = pick.value === 'rounds'; renderBoard(); for (const { box } of lanes.values()) box.scrollTop = 0 } },
-    el('option', { value: 'rounds', textContent: 'Most rounds' }), el('option', { value: '', textContent: 'Latest' }))
+    el('option', { value: 'rounds', textContent: 'Rounds' }), el('option', { value: '', textContent: 'Latest' }))
   pick.setAttribute('aria-label', 'Order')
   return pick
 }
@@ -234,9 +242,9 @@ function card(t) {
   return c.node
 }
 
-// ---- dragging. Allowed: reorder New; review, confirmed or done to Active (asks for feedback); review to Confirmed.
+// ---- dragging. Allowed: reorder New; review, confirmed or done to Active (asks for feedback); review to Confirmed; anything that is not working to Set aside, and back to its own column.
 const board = $('#board')
-const canDrop = (t, to) => t.status === 'new' ? to === 'new' : to === 'active' ? t.status !== 'active' : to === 'confirmed' && t.status === 'review'
+const canDrop = (t, to) => t.aside ? to === t.status || (to === 'active' && t.status !== 'new') : to === 'aside' ? !t.running : t.status === 'new' ? to === 'new' : to === 'active' ? t.status !== 'active' : to === 'confirmed' && t.status === 'review'
 const clearDrop = () => document.querySelectorAll('.drop, .above').forEach(n => n.classList.remove('drop', 'above'))
 board.addEventListener('dragstart', e => {
   dragId = Number(e.target.dataset.id)
@@ -254,7 +262,9 @@ board.addEventListener('dragover', e => {
 board.addEventListener('drop', e => {
   e.preventDefault()
   const id = dragId, to = e.target.closest('.lane').dataset.status, before = e.target.closest('.card')?.dataset.id
-  if (to === 'new') { if (Number(before) !== id) act('POST', `/api/tickets/${id}/order`, { before: before ?? null }) }
+  if (to === 'aside') act('POST', `/api/tickets/${id}/aside`)
+  else if (ticket(id).aside && to !== 'active') act('POST', `/api/tickets/${id}/back`, { before: before ?? null })
+  else if (to === 'new') { if (Number(before) !== id) act('POST', `/api/tickets/${id}/order`, { before: before ?? null }) }
   else if (to === 'confirmed') act('POST', `/api/tickets/${id}/confirm`)
   else { openTicket(id); $('#d-text').focus() }
 })
@@ -293,12 +303,13 @@ function renderDrawer() {
   $('#d-title').textContent = t.title
   $('#d-badge').className = 'badge ' + tone(t)
   $('#d-badge').textContent = [`#${t.id}`, isDraft(t) ? label(t) : t.badge, rounds(t)].filter(Boolean).join(' · ')
-  const problem = t.proposed ? `Claude suggested this ticket while working on #${t.from}. It starts once you approve it.`
+  const problem = t.aside ? t.error ?? 'You set this ticket aside. Everything is kept, and nothing happens with it until you bring it back.'
+    : t.proposed ? `Claude suggested this ticket while working on #${t.from}. It starts once you approve it.`
     : t.flag === 'interrupted' ? 'This session was interrupted, probably because the board was closed while it worked.'
     : t.flag === 'stopped' ? 'You stopped this session. Send feedback to continue it.'
     : t.flag === 'answer' && !t.asks.length ? 'This session is waiting for your answer in the Claude app.' : t.error
   $('#d-problem').hidden = !problem
-  $('#d-problem').className = 'problem' + (t.proposed || ['answer', 'stopped'].includes(t.flag) ? ' ask' : '')
+  $('#d-problem').className = 'problem' + ((t.aside && !t.error) || t.proposed || ['answer', 'stopped'].includes(t.flag) ? ' ask' : '')
   $('#d-problem').textContent = problem ?? ''
   if (t.status === 'new') showDescription(t)
   renderAsks(t)
@@ -307,7 +318,7 @@ function renderDrawer() {
   const started = t.status !== 'new'
   const canSend = started && !t.asks.length && !t.appBusy
   text.hidden = $('#d-images').hidden = !canSend
-  text.placeholder = t.status === 'active' ? 'Add something while it works' : t.answering ? 'Ask more, or send feedback to have something changed' : t.status === 'confirmed' ? 'Send feedback to reopen this ticket' : t.status === 'done' ? 'Ask something, or send feedback to reopen this ticket' : 'What should change? You can also just ask something'
+  text.placeholder = t.status === 'active' ? 'Add something while it works' : t.answering ? 'Ask more, or send feedback to have something changed' : t.aside ? 'Ask something, or send feedback to continue this ticket' : t.status === 'confirmed' ? 'Send feedback to reopen this ticket' : t.status === 'done' ? 'Ask something, or send feedback to reopen this ticket' : 'What should change? You can also just ask something'
   const button = (label, onclick, className = '') => el('button', { type: 'button', textContent: label, onclick, className })
   const post = (action, body) => act('POST', `/api/tickets/${t.id}/${action}`, body)
   const remove = async () => {
@@ -315,22 +326,24 @@ function renderDrawer() {
     act('DELETE', `/api/tickets/${t.id}`)
   }
   const p = state.projects.find(p => p.id === t.projectId)
-  const first = state.tickets.find(x => x.projectId === t.projectId && x.status === 'new')
+  const first = state.tickets.find(x => x.projectId === t.projectId && laneOf(x) === 'new')
   const buttons = [
     !t.running && button(started ? 'Remove' : 'Delete', remove, 'quiet danger'),
+    !t.running && !t.aside && Object.assign(button('Set aside', () => post('aside'), 'quiet'), { title: 'For what you do not want to do, at least not now. The chat and the work are kept.' }),
     t.hasSession && !t.running && button('Open in Claude', () => post('open'), 'quiet'),
     started && !t.running && p.tryCommand && button(trying.has(t.id) ? 'Starting…' : p.tryLabel || 'Try it', () => tryOut(t.id)),
     el('span', { className: 'spacer' }),
-    t.status === 'new' && !t.proposed && first !== t && button('Move to top', () => post('order', { before: first.id })),
+    !t.aside && t.status === 'new' && !t.proposed && first !== t && button('Move to top', () => post('order', { before: first.id })),
     button(t.status === 'new' ? 'Edit' : 'Rename', () => editTicket(t), t.status === 'new' ? '' : 'quiet'),
-    t.proposed && button('Approve', () => post('approve'), 'primary'),
+    !t.aside && t.proposed && button('Approve', () => post('approve'), 'primary'),
     t.canStop && button('Stop', () => post('stop')),
-    t.canRetry && button(t.status === 'new' ? 'Try again' : 'Continue where it stopped', () => post('retry')),
+    !t.aside && t.canRetry && button(t.status === 'new' ? 'Try again' : 'Continue where it stopped', () => post('retry')),
     canSend && (t.answering || (['review', 'done'].includes(t.status) && !t.running)) && Object.assign(button('Ask', () => sendText('ask')), { title: 'Claude answers right away and changes nothing. The ticket stays where it is.' }),
-    canSend && el('button', { textContent: 'Send feedback', className: t.status === 'review' ? '' : 'primary' }),
-    t.status === 'review' && !t.running && t.flag !== 'answer' && button('Confirm', () => post('confirm'), 'primary'),
+    canSend && el('button', { textContent: 'Send feedback', className: t.aside || t.status === 'review' ? '' : 'primary' }),
+    t.aside && !t.running && button('Bring back', () => post('back'), 'primary'),
+    !t.aside && t.status === 'review' && !t.running && t.flag !== 'answer' && button('Confirm', () => post('confirm'), 'primary'),
   ].filter(Boolean)
-  const signature = JSON.stringify([p.tryCommand && p.tryLabel, trying.has(t.id), t.id, t.title, t.description, t.images, t.proposed, t.status, t.flag, t.running, t.canStop, t.canRetry, t.hasSession, t.asks.length, t.appBusy, t.answering, first === t, first?.id])
+  const signature = JSON.stringify([p.tryCommand && p.tryLabel, trying.has(t.id), t.id, t.title, t.description, t.images, t.proposed, t.aside, t.status, t.flag, t.running, t.canStop, t.canRetry, t.hasSession, t.asks.length, t.appBusy, t.answering, first === t, first?.id])
   if ($('#d-actions').dataset.for !== signature) {
     $('#d-actions').dataset.for = signature
     $('#d-actions').replaceChildren(...buttons)
@@ -677,6 +690,7 @@ $('#p-remove').onclick = async () => {
   if (!confirm(`Remove ${project().name} and its tickets from the board? The folder and the work in it stay as they are.`)) return
   try { await api('DELETE', `/api/projects/${editingProject}`); $('#project-dialog').close() } catch (e) { $('#project-dialog .form-error').textContent = e.message }
 }
+$('#show-aside').onclick = () => { showAside = !showAside; renderBoard(); if (showAside) lanes.get('aside').lane.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }
 $('#pause').onclick = () => act('POST', '/api/settings', { paused: !state.paused })
 $('#limit-down').onclick = () => act('POST', '/api/settings', { limit: state.limit - 1 })
 $('#limit-up').onclick = () => act('POST', '/api/settings', { limit: state.limit + 1 })

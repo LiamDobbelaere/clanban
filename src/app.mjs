@@ -126,6 +126,8 @@ export function createApp({ port, dataDir, query, createSdkMcpServer, openInApp,
       const project = board.project(board.ticket(id).projectId)
       await removeWorktree(project, board.removeTicket(id))
     },
+    'POST /api/tickets/:id/aside': id => board.setAside(id),
+    'POST /api/tickets/:id/back': (id, b) => board.bringBack(id, b.before),
     'POST /api/tickets/:id/order': (id, b) => board.reorder(id, b.before),
     'POST /api/tickets/:id/feedback': (id, b) => board.feedback(id, { text: b.text, images: imageIds(b.images) }, (text, images) => runner.send(id, text, images)),
     'POST /api/tickets/:id/ask': (id, b) => board.ask(id, { text: b.text, images: imageIds(b.images) }, (text, images) => runner.send(id, text + ASK, images)),

@@ -85,6 +85,7 @@ export class Board {
       sessionId: null, started: false, transcript: null, worktree: null, inApp: false, appBusy: false,
       outbox: null, failed: null, sent: [], asks: [], lastReply: null,
       rounds: 0, // how often the user sent feedback on a finished result
+      aside: false, // an idea the user does not want to do. It keeps its status and everything else, but nothing runs
       createdAt: this.now(), changedAt: this.now(), lastEventAt: null,
     }
     this.data.tickets.push(t)
@@ -154,6 +155,26 @@ export class Board {
     if (t.running) throw new UserError('This session is still working. Stop it first.')
     this.data.tickets = this.data.tickets.filter(x => x !== t)
     return t
+  }
+  setAside(id) {
+    const t = this.ticket(id)
+    if (t.running || t.appBusy) throw new UserError('This session is still working. Stop it first.')
+    if (['active', 'confirmed'].includes(t.status)) { // it was waiting for its turn, which can be taken up again later
+      t.failed = t.outbox && { ...t.outbox, wrapping: t.wrapping }
+      t.outbox = null
+      t.wrapping = false
+      this.#move(t, 'review', t.failed ? 'stopped' : 'finished')
+    }
+    t.aside = true
+    t.changedAt = this.now()
+  }
+  // Back to where it was. A new ticket goes to the end of the line, unless the user dropped it before another one.
+  bringBack(id, beforeId) {
+    const t = this.ticket(id)
+    if (!t.aside) return
+    t.aside = false
+    t.changedAt = this.now()
+    if (t.status === 'new') this.reorder(id, beforeId)
   }
   // `deliver` hands the text to a session that is working right now. It returns the message's id, or false if that is too late.
   feedback(id, { text, images = [] }, deliver = () => false) {
@@ -242,7 +263,7 @@ export class Board {
       const t = waiting.find(t => t.outbox.kind === kind && !(t.wrapping && this.#projectIsWrapping(t)))
       if (t) return this.#run(t, t.outbox)
     }
-    const fresh = this.data.tickets.find(t => t.status === 'new' && !t.error && !t.proposed && this.#roomInProject(t))
+    const fresh = this.data.tickets.find(t => t.status === 'new' && !t.aside && !t.error && !t.proposed && this.#roomInProject(t))
     if (!fresh) return null
     this.#move(fresh, 'active')
     return this.#run(fresh, { kind: 'start' })
@@ -368,6 +389,7 @@ export class Board {
     if (busy) {
       if (t.appBusy && (t.flag === 'answer') === (status === 'waiting')) return false
       t.appBusy = true
+      t.aside = false
       t.outbox = t.failed = null
       t.wrapping = false
       this.#move(t, status === 'waiting' ? 'review' : 'active', status === 'waiting' ? 'answer' : null)
@@ -382,6 +404,7 @@ export class Board {
   // ---- internals
   #move(t, status, flag = null, error = null) {
     if (t.status !== status || t.flag !== flag) t.changedAt = this.now()
+    if (t.status !== status) t.aside = false // the user picked it up again
     t.status = status
     t.flag = flag
     t.error = error
@@ -399,6 +422,7 @@ export class Board {
     const { paused, pauseReason, limit, projects, tickets } = this.data
     const wait = paused ? 'Paused' : this.busyCount() < limit ? 'Up next' : 'Waiting for a free slot'
     const badge = t => {
+      if (t.aside && !t.answering) return 'Set aside'
       if (t.proposed) return 'Needs your OK'
       if (t.status === 'new') return t.error ? 'Could not start' : wait
       if (t.stopping) return 'Stopping'
@@ -414,7 +438,7 @@ export class Board {
     return {
       paused, pauseReason, limit, busy: this.busyCount(), projects,
       tickets: tickets.map(t => ({
-        id: t.id, projectId: t.projectId, title: t.title, description: t.description, images: t.images, picture: t.picture, from: t.from, proposed: t.proposed, status: t.status, flag: t.flag, error: t.error,
+        id: t.id, projectId: t.projectId, title: t.title, description: t.description, images: t.images, picture: t.picture, from: t.from, proposed: t.proposed, aside: !!t.aside, status: t.status, flag: t.flag, error: t.error,
         badge: badge(t), running: t.running || t.appBusy, canStop: t.running && !t.stopping, toldPause: t.toldPause, waiting: !!t.waiting, answering: !!t.answering, asks: t.asks, appBusy: t.appBusy,
         canRetry: t.status === 'new' ? !!t.error : !!t.failed, hasSession: t.started, sent: t.sent,
         pending: [t.outbox, t.failed].filter(m => m?.kind === 'feedback').map(m => ({ text: m.text, images: m.images, failed: m === t.failed }))[0] ?? null,

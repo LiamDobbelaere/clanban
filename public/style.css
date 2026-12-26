@@ -52,15 +52,16 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding:
 .low .meter i { background: var(--amber); }
 .out .meter i { background: var(--red); }
 .step { width: 28px; padding: 4px 0; }
+#show-aside[aria-pressed=true] { background: var(--picked); color: var(--ink); }
 #pause[aria-pressed=true] { background: var(--amber-bg); border-color: var(--amber); color: var(--amber); font-weight: 600; }
 #notice { margin: 0 16px 14px; padding: 10px 15px; border-radius: 12px; background: var(--amber-bg); color: var(--ink); }
 #notice.bad { background: var(--red-bg); }
 code { font-family: "Cascadia Code", Consolas, monospace; font-size: .92em; background: color-mix(in srgb, var(--soft) 16%, transparent); padding: 1px 5px; border-radius: 4px; }
 
-#board { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(5, minmax(180px, 1fr)); gap: 12px; padding: 0 16px 16px; overflow-x: auto; }
+#board { flex: 1; min-height: 0; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: 12px; padding: 0 16px 16px; overflow-x: auto; }
 .lane { background: var(--lane); border-radius: 14px; display: flex; flex-direction: column; min-height: 0; border: 1px solid transparent; }
 .lane.drop { border-color: var(--clay); }
-.lane > h2 { font-size: 13px; font-weight: 500; color: var(--soft); min-height: 46px; padding: 8px 10px 6px 16px; display: flex; align-items: center; gap: 8px; }
+.lane > h2 { white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--soft); min-height: 46px; padding: 8px 10px 6px 16px; display: flex; align-items: center; gap: 8px; }
 .lane > h2 .count { font-variant-numeric: tabular-nums; opacity: .8; }
 .lane > h2 button { margin-left: auto; padding: 3px 11px; color: var(--ink); }
 .lane > h2 .order { margin-left: auto; min-width: 0; padding: 3px 4px; border: 0; border-radius: 9px; background: none; color: var(--soft); font-size: 12px; cursor: pointer; }

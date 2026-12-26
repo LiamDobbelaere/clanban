@@ -400,3 +400,43 @@ test('a message sent during work shows until the chat has it, and is not lost if
   send('six'); b.ended(1)
   assert.equal(t.status, 'review', 'without word on what was read, nothing is sent twice')
 })
+
+test('a ticket that is set aside keeps everything, does not run, and comes back as it was', () => {
+  const { b, t, run } = setup({ tickets: 2 })
+  const view = id => b.view().tickets.find(x => x.id === id)
+  b.setAside(1)
+  assert.equal(view(1).badge, 'Set aside'); assert.equal(view(1).status, 'new')
+  assert.equal(b.next().ticket.id, 2, 'a new ticket that is set aside does not start')
+  assert.throws(() => b.setAside(2), /Stop it first/)
+  assert.equal(b.next(), null)
+  b.progress(2, { started: true, reply: 'made it' }); b.ended(2)
+  assert.equal(b.next(), null)
+
+  b.setAside(2)
+  assert.equal(view(2).lastReply, 'made it'); assert.equal(view(2).hasSession, true)
+  b.ask(2, { text: 'why?' }); assert.equal(b.next().ticket.id, 2); b.ended(2)
+  assert.equal(view(2).badge, 'Set aside', 'a question does not bring it back')
+  b.bringBack(2); assert.equal(view(2).badge, 'Ready to review')
+  b.setAside(2); b.feedback(2, { text: 'after all' })
+  assert.equal(view(2).aside, false, 'feedback does'); assert.equal(view(2).status, 'active')
+
+  b.setAside(2) // while its feedback waits for a free slot
+  assert.equal(b.next(), null); assert.equal(view(2).pending.text, 'after all')
+  b.bringBack(2); b.retry(2)
+  assert.equal(b.next().job.text, 'after all')
+  b.bringBack(1); assert.equal(b.next().ticket.id, 1)
+})
+
+test('a ticket set aside while it waits to be tied up is not tied up', () => {
+  const { b, run, t } = setup()
+  run(t, 'start'); b.ended(1); b.confirm(1); b.setAside(1)
+  b.verified(1, 'not merged'); assert.equal(b.next(), null); assert.deepEqual(b.unverified(), [])
+  b.bringBack(1); assert.equal(b.view().tickets[0].badge, 'Ready to review')
+})
+
+test('a new ticket comes back at the end of the line, or where it is dropped', () => {
+  const { b } = setup({ tickets: 3 })
+  const order = () => b.data.tickets.map(t => t.id)
+  b.setAside(1); b.bringBack(1); assert.deepEqual(order(), [2, 3, 1])
+  b.setAside(1); b.bringBack(1, 3); assert.deepEqual(order(), [2, 1, 3])
+})
