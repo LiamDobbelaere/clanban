@@ -16,12 +16,21 @@ const strip = s => s.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, ''
 // The pictures a step gave Claude to look at.
 const picturesOf = result => Array.isArray(result?.content) ? result.content.filter(b => b.type === 'image' && /^image\/(png|jpeg|gif|webp)$/.test(b.source?.media_type)) : []
 
+// "claude-haiku-5-5" becomes "Haiku 5.5". A name of another shape is shown as it is.
+const EFFORT = { xhigh: 'extra high' }
+function modelName(id, effort) {
+  const [, name, major, minor] = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?![^-[])/) ?? []
+  const model = name ? name[0].toUpperCase() + name.slice(1) + ' ' + major + (minor ? '.' + minor : '') : id
+  return typeof effort === 'string' ? `${model}, ${EFFORT[effort] ?? effort} effort` : model
+}
+
 // `results: false` leaves out what steps came back with. That is most of a transcript, so reading all of it is much faster.
 export async function readChat(file, { limit = 400, results = true } = {}) {
   const lines = (await fs.readFile(file, 'utf8')).split('\n')
   const items = []
   const boardCalls = new Map()
   const steps = new Map()
+  let model = null // what Claude's latest reply ran on, as the session wrote it down
   for (const line of lines) {
     if (!['"type":"user"', '"type":"assistant"', '"queued_command"'].some(s => line.includes(s))) continue
     if (!results && line.includes('"tool_use_id"')) continue
@@ -50,7 +59,12 @@ export async function readChat(file, { limit = 400, results = true } = {}) {
       } else if (text.startsWith(BOARD)) items.push({ who: 'board', text: text.slice(BOARD.length), at: j.timestamp })
       else if (text.includes(ASK.trim())) items.push({ who: 'user', asked: true, id: j.uuid, text: text.replace(ASK.trim(), '').trim(), images, at: j.timestamp })
       else items.push({ who: 'user', id: j.uuid, text, images, at: j.timestamp })
-    } else for (const b of blocks) {
+    } else {
+      const now = j.message.model && j.message.model !== '<synthetic>' ? modelName(j.message.model, j.effort) : model
+      if (model && now !== model) items.push({ who: 'note', text: `From here on: ${now}`, at: j.timestamp })
+      model = now
+    }
+    if (j.type === 'assistant') for (const b of blocks) {
       if (b.type === 'text' && b.text.trim()) items.push({ who: 'claude', text: b.text, at: j.timestamp, ...(j.message.stop_reason === 'end_turn' && { last: true }) })
       else if (b.type === 'tool_use' && BOARD_TOOLS[b.name]) boardCalls.set(b.id, b)
       else if (b.type === 'thinking' && b.thinking?.trim()) items.push({ who: 'thinking', text: b.thinking, at: j.timestamp })
@@ -61,7 +75,7 @@ export async function readChat(file, { limit = 400, results = true } = {}) {
       }
     }
   }
-  return { total: items.length, items: items.slice(-limit) }
+  return { total: items.length, items: items.slice(-limit), model }
 }
 
 // How often the user sent feedback on a finished result. Questions do not count, nor does what they add while Claude works or when they confirm.

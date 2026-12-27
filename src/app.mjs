@@ -145,8 +145,8 @@ export function createApp({ port, dataDir, query, createSdkMcpServer, openInApp,
     },
     'GET /api/tickets/:id/chat': async id => {
       const { transcript, history = [], sent } = board.ticket(id)
-      const chat = transcript && fs.existsSync(transcript) ? await readChat(transcript) : { total: 0, items: [] }
-      return { total: chat.total + history.length, items: [...history, ...chat.items], sent: sent.filter(m => !chat.items.some(i => i.id === m.id)) }
+      const chat = transcript && fs.existsSync(transcript) ? await readChat(transcript) : { total: 0, items: [], model: null }
+      return { model: chat.model, total: chat.total + history.length, items: [...history, ...chat.items], sent: sent.filter(m => !chat.items.some(i => i.id === m.id)) }
     },
     'GET /api/tickets/:id/step': async (id, { call }) => {
       const { transcript } = board.ticket(id)

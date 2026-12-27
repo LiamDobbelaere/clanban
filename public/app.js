@@ -293,6 +293,7 @@ function openTicket(id) {
   $('#d-desc').open = ticket(id).status === 'new'
   showDescription(ticket(id))
   $('#d-chat').replaceChildren()
+  $('#d-model').textContent = ''
   $('#d-asks').replaceChildren()
   render()
   $('#d-close').focus({ preventScroll: true })
@@ -488,6 +489,7 @@ async function loadChat(t, again) {
   let chat
   try { chat = await api('GET', `/api/tickets/${t.id}/chat`) } catch { chatKey = null; return }
   if (openId !== t.id || chatKey !== key) return
+  $('#d-model').textContent = chat.model ?? ''
   const opened = new Set([...document.querySelectorAll('.tools[open]')].map(d => d.dataset.at))
   const nodes = []
   let tools = null, count = 0

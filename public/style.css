@@ -115,6 +115,7 @@ code { font-family: "Cascadia Code", Consolas, monospace; font-size: .92em; back
   #drawer { inset: 0; width: auto; border: 0; border-radius: 0; }
   #d-full { display: none; }
 }
+#d-model { margin-left: 8px; color: var(--soft); font-size: 12px; }
 .drawer-head h2 { font-size: 16px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
 #d-body { flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--picked) transparent; padding: 18px 24px 8px; }
 #d-desc { margin-bottom: 16px; }

@@ -56,7 +56,7 @@ A ticket that says **Background work** is waiting for something Claude started, 
 
 ## Project settings
 
-**Model** and **Effort** apply to all tickets of the project, from their next turn on. Left at the default, a ticket follows your own Claude Code settings; the effort you set there can be for one model only.
+**Model** and **Effort** apply to all tickets of the project, from their next turn on. Left at the default, a ticket follows your own Claude Code settings; the effort you set there can be for one model only. An open ticket shows, at the top, the model and effort Claude's latest reply really ran on; its chat says so where that changed.
 
 Under "Project settings", then "More settings":
 

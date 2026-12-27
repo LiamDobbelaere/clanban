@@ -37,6 +37,20 @@ test('a transcript becomes a readable chat', async () => {
   } finally { fs.unlinkSync(file) }
 })
 
+test('the chat says which model Claude ran on, and where that changed', async () => {
+  const claude = (model, effort, more) => JSON.stringify({ type: 'assistant', effort, message: { model, content: [{ type: 'text', text: 'Hi' }] }, ...more })
+  const file = path.join(os.tmpdir(), `clanban-model-${process.pid}.jsonl`)
+  const read = async (...lines) => { fs.writeFileSync(file, lines.join('\n')); return readChat(file) }
+  try {
+    assert.equal((await read()).model, null)
+    const { model, items } = await read(claude('claude-opus-5-6', 'high'), claude('claude-opus-5-6', 'high'), claude('claude-sonnet-5-6', 'low', { isSidechain: true }),
+      claude('claude-haiku-5-5', 'xhigh'), claude('<synthetic>'))
+    assert.equal(model, 'Haiku 5.5, extra high effort')
+    assert.deepEqual(items.map(i => i.text), ['Hi', 'Hi', 'From here on: Haiku 5.5, extra high effort', 'Hi', 'Hi'])
+    for (const [id, name] of [['claude-opus-4-20250514', 'Opus 4'], ['claude-haiku-5-5-20261001', 'Haiku 5.5'], ['claude-opus-5-6[1m]', 'Opus 5.6'], ['other/model', 'other/model']]) assert.equal((await read(claude(id))).model, name)
+  } finally { fs.unlinkSync(file) }
+})
+
 test('thinking is kept, and a step can be read in full', async () => {
   const line = (type, ...content) => JSON.stringify({ type, cwd: 'D:\\t', message: { content } })
   const file = path.join(os.tmpdir(), `clanban-steps-${process.pid}.jsonl`)
